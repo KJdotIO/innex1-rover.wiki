@@ -4,8 +4,4 @@ Welcome to the University of Leicester’s documentation hub for the 2026 Lunabo
 
 ---
 
-## Pages
-
-- **Software Architecture** — how the stack fits together: [Software-Architecture](Software-Architecture)
-- **Sensors** — frames, topics, message types, and integration notes: [Sensors](Sensors)
-
+Start with [[SoftwareArchitecture]] for an overview of how the stack fits together.
