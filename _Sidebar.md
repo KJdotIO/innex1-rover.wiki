@@ -6,6 +6,7 @@
 
 ### Overview
 - [[SoftwareArchitecture]]
+- [[Autonomous_Navigation_Strategy]]
 
 ### Subsystems
 - [[Sensors]]
