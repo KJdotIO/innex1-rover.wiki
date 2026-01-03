@@ -1,103 +1,123 @@
-Currently, we have a stack that ingests data from sensors and cascades it down to the control layer. It doesnt care whether we are traveling, digging, etc. We need a state management layer that decides what we're doing next and when to stop doing it. This is what lets us run autonomy as either individual skills (Travel/ Excavation, Deposition) or a bridged full-cycle autonomous mission.
+## State management
 
-Our strategy will be a two step process:
-- Implement single skill autonomy for Travel, Excavation, and Dumping. Then
-- Bridge these skills into a mission Finite State Machine (FSM) so that the rover can run a full cycle without operator input.
+Currently, we have a stack that ingests data from sensors and cascades it down to the control layer. It doesn't care whether we are travelling, digging, etc. We need a state management layer that decides what we're doing next and when to stop doing it.
 
-Nav2 can take you to a pose, but it cannot decide which pose to go to next, whether you should dig now, etc. The rulebook makes autonomy a "mode" with a strict hands free requirement and judge announcements.
+This is what lets us run autonomy as either individual skills (Travel / Excavation / Deposition) or a bridged full-cycle autonomous mission.
 
-# State Architecture
 
-We will have a single ROS2 node (state_manager) that will implement the FSM and act as an orchestrator.
+## Competition constraints (why this layer exists)
 
-## Actions
+UK Lunabotics autonomy is "hands-free": during an autonomy attempt, teams must not touch controls, and must not send commands to the rover (telemetry viewing is fine; commanding is not). The walls also can't be used for mapping, autonomous navigation, or collision avoidance.
 
-We will make use of ROS2 Actions to implement the individual skills and FSM transitions. Actions are a type of ROS2 interface built on top of topics and services. An action client will send a goal to the action server, and the action server will acknowledge the goal and return a stream of feedback and a result.
+That means two things for software:
 
-Actions are a great way to implement the individual skills and FSM transitions because they:
-- Provide a standardised interface for the skills and FSM transitions.
-- Allow for feedback and result handling.
-- Allow for easy debugging and logging.
+- You can't rely on a human clicking goals mid-attempt if you're claiming full-cycle autonomy.
+- The robot must have a clear internal notion of "what mode am I in?" and be able to enforce it (teleop allowed vs hands-free active).
 
-We will treat each autonomous skill as an action server which will have a clear start/stop contract.
 
-- Travel will be implemented by Nav2.
-- Excavation will be our own implementation.
-- Dumping will be our own implementation.
+## What belongs in state management
 
-# High level State Machine
+State management owns:
+
+- Mission sequencing: travel → excavate → travel → dump → repeat or stop.
+- Deciding when localisation is "good enough" to begin an autonomy attempt.
+- Choosing goal poses in fully autonomous mode (so no human "click-to-goal" is required).
+- Supervising recoveries and time-boxing them.
+- Enforcing safe stop and end-of-run behaviour.
+
+State management does **not**:
+- Detect hazards (Perception does).
+- Plan paths (Nav2 does).
+- Convert motion commands into motor commands (Control does).
+
+
+## Architecture
+
+We will have a single ROS 2 node (`state_manager`) that implements a Finite State Machine (FSM) and acts as an orchestrator.
+
+The node should:
+- Read mission timer / run status.
+- Monitor localisation health (covariance thresholds, transform availability).
+- Trigger skills as ROS 2 Actions and wait for results.
+- Publish the current state and reasons for transitions (for debugging and judging).
+
+
+## Actions (skills as contracts)
+
+We will make use of ROS 2 Actions to implement the individual skills and FSM transitions.
+
+Treat each autonomous skill as an action server with a clear start/stop contract:
+
+- Travel: implemented by Nav2 (`NavigateToPose` / `FollowWaypoints`).
+- Excavation: our action server (dig cycle, bin monitoring, abort conditions).
+- Dumping: our action server (align, actuate dump, confirm, abort conditions).
+
+
+## High level state machine
+
 This is the intended mission FSM flow:
 
 - `INITIAL_SETUP`: bringup, comms, no movement yet.
-- `READY_FOR_MISSION`: waiting for the start command
-- `BEGIN_RUN`: starts a timer set to ~20 minutes.
-- `LOCALISE_START`: we are allowed to localise in the start zone for 5 minutes with teleop before declaring a hands-free autonomy attempt.
+- `READY_FOR_MISSION`: waiting for the start command.
+- `BEGIN_RUN`: start the run timer (~20 minutes).
+- `LOCALISE_START`: allowed teleop in the start zone to localise (time-boxed).
 - `AUTON_TRAVEL_TO_EXCAVATION`: send Nav2 goal to excavation zone.
 - `AUTON_EXCAVATE`: run the excavate action.
 - `AUTON_NAV_TO_DEPOSITION`: send Nav2 goal to deposition zone.
 - `AUTON_DEPOSIT`: run deposit action.
 - `CYCLE_DECIDE`: decide repeat vs end (time remaining, faults, cycle count).
-- `MISSION_ENDING`: cancel actions, zero cmd_vel, inhibit further behaviour.
+- `MISSION_ENDING`: cancel actions, zero `cmd_vel`, inhibit further behaviour.
 - `AWAIT_REMOVAL`: robot stationary; waiting for removal.
-- `SAFE_STOP`: immediate stop (no further actions), then decide whether we can recover or we end the run.
-- `RECOVERY_LOCALISATION`: short recovery routine to regain a usable pose estimate, then retry localisation.
-- `RECOVERY_NAV`: recovery routine when Nav2 fails (replan / clear / reset / retry), then retry navigation.
-- `RECOVERY_EXCAVATE`: recovery routine when excavation fails (retract / reset / small reposition), then retry excavation.
-- `RECOVERY_DEPOSIT`: recovery routine when deposit fails (re-align / reset / retry), then retry deposit.
 
-Also, once the competition timer has started, the robot has 5 minutes to move on the mission. If the robot has not moved by the 5-minute mark, the robot is considered inoperable, and the run will end.
+And safety / recovery:
 
-## Recovery
+- `SAFE_STOP`: immediate stop (no further actions), then decide whether recovery is allowed or we end the run.
+- `RECOVERY_LOCALISATION`: short routine to regain a usable pose estimate, then retry localisation.
+- `RECOVERY_NAV`: bounded routine when Nav2 fails (clear costmaps, replan, small reposition), then retry navigation.
+- `RECOVERY_EXCAVATE`: bounded routine when excavation fails (retract, reset, small reposition), then retry excavation.
+- `RECOVERY_DEPOSIT`: bounded routine when deposit fails (re-align, reset, retry), then retry deposit.
+
+Also: once the competition timer has started, the robot has 5 minutes to move. If it has not moved by the 5-minute mark, the robot is considered inoperable and the run will end.
+
+
+## Localisation gating (the "don't start blind" rule)
+
+`LOCALISE_START` should have a very clear "exit condition" that is measurable, not vibes:
+
+- TF is valid (`odom → base_link` is being published, and optionally `map → odom` if we're using it).
+- Localisation covariance is below a defined threshold.
+- (Optional) Start-zone fiducial/beacon alignment succeeded at least once.
+
+If we can't meet those conditions within a time limit, we either:
+- Fall back to a conservative mode (short-distance travel only), or
+- Declare failure and end the run cleanly.
+
+
+## Goal selection (semi vs fully autonomous)
+
+Semi-autonomous (single skill autonomy):
+- Operator may set a goal pose before the hands-free period begins.
+- State manager triggers Nav2 to execute it and monitors success/failure.
+
+Fully autonomous (bridged attempts):
+- The mission manager must pick the next goal pose internally (no operator clicking).
+- Goals should be selected from a small set of known "zone entry / approach" waypoints defined relative to the start-zone anchor frame, with local adjustments based on current hazards.
+
+If a human needs to click "send next goal", it isn't hands-free, so it isn't bridged autonomy.
+
+
+## Recovery philosophy (time-boxed, not infinite)
 
 Recovery is for when a skill fails but the rover is still fundamentally fine. Instead of immediately ending the run, we do a small, bounded set of recovery behaviours and try again.
 
-This needs to be time-boxed. If we spend half the run "recovering" then we aren't recovering, we're just slowly touring the arena.
+This must be time-boxed. If we spend half the run recovering then we aren't recovering, we're just slowly touring the arena.
 
-The important rule-of-thumb:
+Rule of thumb:
 - Recovery states loop back into the task that failed (nav, excavate, deposit, localisation).
 - `SAFE_STOP` is not recovery. It is where we go when we need the robot to stop and wait, or when recovery has been exhausted.
 
-# Stages
-This describes the way we plan to implement the state machine to have full autonomy.
 
-## Stage 1: Single skill autonomy
-
-Travel autonomy (250):
-- Operator announces hands-free start (per rulebook).
-- Mission manager enters `AUTON_TRAVEL_TO_EXCAVATION` or `AUTON_NAV_TO_DEPOSITION` and sends a Nav2 goal.
-- Nav2 succeeds/fails, mission manager records result and publishes it.
-- Operator announces completion/failure, then may return to teleop.
-
-Excavation autonomy (75):
-- Only once we're in the excavation zone, operator announces hands-free start.
-- Mission manager runs `AUTON_EXCAVATE` by calling the excavation action server.
-- When complete, operator announces completion/failure, then may return to teleop.
-
-Dump autonomy (50):
-- Prior to crossing into the construction zone / before dumping, operator announces hands-free start.
-- Mission manager runs `AUTON_DEPOSIT` via the deposit action server.
-- When complete, operator announces completion/failure, then may return to teleop.
-
-In this phase, it's normal to be hands-free for one skill, then go manual to reposition, then hands-free again for the next skill. That's how the scoring is written.
-
-## Stage 2: Bridged autonomy
-
-This is "one button, no babysitting".
-
-Here, the operator triggers a single autonomy attempt at the start of the run, and the mission manager runs the whole sequence without any operator commands in between. That's the whole point of bridging.
-
-- 450 requires hands-free for one entire cycle.
-- 600 requires hands-free for the entire run and at least two full cycles.
-
-Mechanically, bridging just means:
-- `CYCLE_DECIDE` loops back to `AUTON_TRAVEL_TO_EXCAVATION` automatically.
-- The mission manager (not the operator) decides the next goal pose and sends it to Nav2.
-
-If a human needs to click "send next goal", it's no longer hands-free, so it's no longer a bridged attempt.
-
-Also worth being explicit: Excavation, Dump, and Travel autonomy points can be combined with each other, but they will not be combined with Full Autonomy one Cycle (450) or Full Autonomy (600).
-
-# Transitions (what triggers state changes)
+## Transitions (what triggers state changes)
 
 - `BEGIN_RUN` → `LOCALISE_START`: run started (start command / start clock).
 - `LOCALISE_START` → `AUTON_TRAVEL_TO_EXCAVATION`: localisation "good enough" (covariance threshold, transforms valid).
@@ -125,16 +145,20 @@ Stop / end transitions:
 - Any state → `SAFE_STOP`: fault, timeout, or judge stop.
 - Any state → `MISSION_ENDING`: run timer expired / inoperable condition.
 
-# What we publish (so we can debug)
+
+## What we publish (so we can debug)
+
 Proposed mission telemetry (minimum):
 
 - `/mission/state` (string)
-- `/mission/autonomy_mode` (TELEOP_ALLOWED vs HANDS_FREE_ACTIVE, so that if we are in hands free, teleop is disabled)
-- `/mission/time_remaining_s` (time remaining in the mission in seconds)
+- `/mission/autonomy_mode` (TELEOP_ALLOWED vs HANDS_FREE_ACTIVE)
+- `/mission/time_remaining_s` (time remaining in seconds)
 - `/mission/cycle_count` (number of cycles completed)
 - `/mission/last_failure_reason` (nav failed, excavate timeout, etc.)
 
-## State Diagram
+
+## State diagram
+
 ```mermaid
 stateDiagram
     direction TB
@@ -185,5 +209,3 @@ stateDiagram
     RECOVERY_DEPOSIT --> SAFE_STOP
 
     SAFE_STOP --> MISSION_ENDING
-
-```
