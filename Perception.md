@@ -37,63 +37,38 @@ For this project:
 Perception itself doesn't usually publish TF. It makes sure all the observations it produces live in sensible frames. For example, hazards and tags can be expressed in `base_link`, `odom`, or `map` when needed, depending on who is consuming them.
 
 
-## SLAM (rtabmap) — and what it is *not*
+## SLAM (rtabmap) — global mapping and drift correction
 
-SLAM (Simultaneous Localisation and Mapping) is the part that builds a map while keeping track of where we are in it.
+SLAM (Simultaneous Localisation and Mapping) is the part that builds a map while keeping track of where we are in it. Its purpose is long-term localisation and drift correction.
 
-We use RTAB‑Map as our SLAM system in ROS 2, via `rtabmap_ros`.
+We use RTAB‑Map as our SLAM system in ROS 2, via `rtabmap_ros`, running in RGB-D mode (visual plus depth). The front RGB-D camera and odometry feed into RTAB‑Map, which extracts SURF or ORB features from the scene. Memory management is important for long runs: we enable the Working Memory (WM) versus Long-Term Memory (LTM) system to prevent CPU overload as the map grows.
 
-At a high level, RTAB‑Map typically consumes:
+RTAB‑Map produces the `map → odom` transform that corrects odometry drift over time. Critically, we map obstacles as features. We do not map walls. The boulders and crater edges in the obstacle zone provide the visual landmarks that RTAB‑Map uses for loop closure.
 
-- Depth from the cameras (point clouds and/or depth images/rgb).
-- The matching camera calibration (`CameraInfo`).
-- Optional IMU or odometry to help short-term tracking.
-
-It produces:
-
-- A map of the environment (internal graph, plus optional occupancy/grid outputs).
-- The `map → odom` transform that corrects odometry drift over time.
-
-SLAM is *not* our collision avoidance system. It does not stop us hitting the rock directly in front of us at this instant. That's hazards + costmaps.
-
-Given the "no wall usage" rule, SLAM should be treated as opportunistic: useful when it can track on non-wall features and/or when we have an allowed anchor (start-zone fiducials), but not something the entire autonomy strategy depends on. The primary global reference is the AprilTag beacon at the start zone. SLAM may provide additional loop closures if terrain features permit, but the system does not depend on it.
+SLAM is *not* our collision avoidance system. It does not stop us hitting the rock directly in front of us at this instant. That's hazards and costmaps.
 
 
 
-## Hazards
+## Local hazard detection
 
-Depth cameras are our main "what's in front of me" sensor. Perception takes their 3D structure and turns it into a simple view: "here is where you should not drive".
+Depth cameras are our main "what's in front of me" sensor. Perception takes their 3D structure and turns it into a simple view: "here is where you should not drive". This feeds into Nav2's costmaps for immediate collision avoidance.
 
-For our purposes, we care about:
+For our purposes, we care about positive obstacles (things sticking up out of the surface, like boulders) and negative obstacles (things missing from the surface, like craters or drop-offs).
 
-- **Positive obstacles**: things sticking up out of the surface, like boulders.
-- **Negative obstacles**: things missing from the surface, like craters or drop-offs.
+The pipeline takes depth clouds from both the front and rear cameras and applies filtering before costmap integration. First, a voxel grid filter downsamples the point cloud to a manageable density. Then a Statistical Outlier Removal (SOR) filter removes noise points that would otherwise create phantom obstacles.
 
-The hazards part of perception:
+The filtered points feed into the Nav2 obstacle layer. Marking adds new obstacles to the costmap as they are detected. Clearing uses raytracing to remove obstacles that are no longer present, which is important as the rover moves and the scene changes. The inflation layer then expands obstacles by a tuned radius of 0.35 metres (robot radius plus buffer) with aggressive cost decay to ensure we do not hug rocks too closely.
 
-- Subscribes to depth data (and may use LiDAR).
-- Uses depth and height information to estimate where the ground is.
-- Looks for patterns that mean "solid object above the ground" or "sudden drop away from the ground".
-- Outputs a set of hazard points/regions that Nav2's costmaps can treat as non-traversable.
-
-This output is deliberately local and reactive: it should be good at "what's unsafe in front of me right now", not at producing a beautiful long-term terrain model. For craters, we'll start with obvious drop-offs and tune it with simulation and arena testing as we see how the depth cameras behave in sand.
+This output is deliberately local and reactive: it should be good at "what's unsafe in front of me right now", not at producing a beautiful long-term terrain model.
 
 
-## AprilTag / beacon detection (start-zone anchors)
+## AprilTag detection (absolute ground truth)
 
-We use artificial landmarks at important locations. Per the rulebook, they're only allowed at the start zone on a designated area/mounting point.
+We use artificial landmarks at important locations. Per the rulebook, they are only allowed at the start zone on a designated area/mounting point. The AprilTag provides our absolute "ground truth" reset, correcting any drift that has accumulated.
 
-Perception does the following:
+We use the `apriltag_ros` node for detection. To save compute, detection is only active when the rover is in the Start Zone or Deposition Zone. There is no point running the detector when the tag is not visible.
 
-- Runs an AprilTag detector on an RGB image stream from one of the cameras.
-- Produces detections that can be turned into poses in known frames (e.g. tag pose in `camera_link`, then expressed in `base_link`, `odom`, or `map`).
-
-Tags give us geometric "anchors" in the world. These can be used for:
-
-- Alignment at the start (so we know what "forward" is after random placement).
-- Optional localisation correction when tags are visible.
-
-Exactly how we feed tag information into behaviour or localisation is flexible, but the constraint is not: we only get anchors where the rules allow them.
+When a tag is detected, `apriltag_ros` produces a `pose_with_covariance` which feeds into `robot_localization`. This is treated as a discontinuous jump rather than a smooth correction, effectively resetting the global pose to match the known tag location.
 
 
 ## Costmap inputs (what Nav2 actually drives on)

@@ -76,7 +76,7 @@ If frames or covariances are wrong, the filter will happily produce very confide
 
 Wheel slip in sand is the default, not the exception. If we treat wheel odometry as "position truth", the rover will gradually invent a parallel universe and Nav2 will plan lovely paths through it.
 
-That's why `odom` is "smooth but drifting", and why global corrections (tags, SLAM when it behaves, or other allowed anchors) are treated as occasional course corrections rather than continuous truth.
+That's why `odom` is "smooth but drifting", and why global corrections (SLAM loop closures on terrain features, plus the AprilTag anchor) are treated as course corrections layered on top of continuous local motion.
 
 
 ## Further reading

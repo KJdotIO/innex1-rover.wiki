@@ -47,16 +47,16 @@ This section is our interface contract: what data each sensor provides to the re
 
 ### IMU
 
-The IMU should publish `sensor_msgs/msg/Imu`, which contains orientation, angular velocity, linear acceleration, and covariances (how noisy each measurement is). Covariances matter because they're how sensor fusion later decides whether to trust the IMU a lot, a little, or not at all.
+The IMU should publish `sensor_msgs/msg/Imu` at high frequency (100Hz or higher), which contains orientation, angular velocity, linear acceleration, and covariances (how noisy each measurement is). Covariances matter because they're how sensor fusion later decides whether to trust the IMU a lot, a little, or not at all.
 
-We treat IMU orientation and angular velocity as high-value signals because they remain useful even when wheels slip and the terrain is inconsistent.
+We treat IMU orientation and angular velocity as high-value signals because they remain useful even when wheels slip and the terrain is inconsistent. The IMU is also crucial for detecting pitch and roll hazards when the rover approaches crater edges.
 
 
 ### Encoders (wheel odometry)
 
 Encoders don't directly give "position". They give wheel rotation, which we integrate into wheel odometry and publish as `nav_msgs/msg/Odometry`.
 
-Wheel odometry is treated as low-trust in sand. Covariances must reflect slip. If we publish wheel odom with unrealistically low covariance, the filter will believe it, and the rover will end up being "confidently wrong" at speed.
+Wheel odometry is treated as low-trust in sand. Covariances must reflect slip. The EKF covariance for wheel odometry should be set high (0.1 or higher) to prefer IMU data for rotational changes. If we publish wheel odom with unrealistically low covariance, the filter will believe it, and the rover will end up being "confidently wrong" at speed.
 
 If you want the short version: wheel odometry is locally smooth but drifts, IMU helps stabilise orientation and short-term motion, and `robot_localization` is the standard way to fuse them.
 
@@ -66,6 +66,8 @@ If you want the short version: wheel odometry is locally smooth but drifts, IMU 
 A 2D LiDAR scan in ROS is typically `sensor_msgs/msg/LaserScan`. It is a single flat slice through the world at the LiDAR's mounting height, which means mounting height is a design decision: it decides what obstacles the LiDAR can physically intersect and therefore detect.
 
 A 2D slice is useful, but it is not a complete defence against crater-like negative obstacles. You can only detect what the beam intersects, and a hole in the ground is very good at not being there. This is why we treat depth sensing as a core requirement for terrain hazards, not a nice optional extra.
+
+We use the 2D LiDAR strictly as a "Safety Curtain". It feeds a high-priority costmap layer to trigger emergency stops if an object enters the near-field perimeter (less than 0.5 metres). It is not the centrepiece of localisation, but it is very good at answering "is there definitely something right there" when depth cameras are in their least helpful range.
 
 
 ### Depth cameras (terrain sensing)
@@ -88,16 +90,31 @@ Active projection isn't magic and it has its own failure modes (strong sunlight,
 
 #### Cameras considered (decision record)
 
-**Intel RealSense (D435i / D455)** is popular in ROS land for a reason: the `realsense-ros` wrapper is widely used, actively maintained, and has lots of existing examples/configurations to copy.
+**Intel RealSense (D435i / D455)** is popular in ROS land for a reason: the `realsense-ros` wrapper is widely used, actively maintained, and has lots of existing examples/configurations to copy. The risk with RealSense is that standard IR projectors can wash out in bright light or become noisy in heavy dust clouds. If we use RealSense, we must implement mechanical dust covers or air-blowers, and lens wipes are mandatory between runs.
 
-**Orbbec Gemini (e.g., Gemini 2)** looks strong on paper for wide coverage and range, and (crucially) Orbbec provides an official ROS 2 wrapper (`OrbbecSDK_ROS2`). There's also a useful practical comparison from OpenCV that discusses depth stability and range behaviour in real scenes.
+**Orbbec Gemini (e.g., Gemini 2 XL)** looks strong on paper for wide coverage and range, and (crucially) Orbbec provides an official ROS 2 wrapper (`OrbbecSDK_ROS2`). There's also a useful practical comparison from OpenCV that discusses depth stability and range behaviour in real scenes. The Gemini 2 XL in particular offers superior performance in adverse lighting conditions.
 
-**Luxonis OAK-D family** is interesting because it's cost-competitive and has a proper ROS 2 driver with documented setup (DepthAI ROS driver). Luxonis also publish depth accuracy guidance showing that error depends heavily on baseline and distance, which is why "OAK-D accuracy" isn't one number.
+**Luxonis OAK-D family (e.g., OAK-D Pro)** is interesting because it's cost-competitive and has a proper ROS 2 driver with documented setup (DepthAI ROS driver). Luxonis also publish depth accuracy guidance showing that error depends heavily on baseline and distance, which is why "OAK-D accuracy" isn't one number. The OAK-D Pro variant handles challenging lighting better than the base models.
+
+We look to prioritise **Orbbec Gemini 2 XL** or **Luxonis OAK-D Pro** for their superior performance in adverse lighting and dust conditions.
+
+#### Camera mounting configuration
+
+The front camera is mounted high and angled down. This allows it to detect both negative obstacles (craters) and positive obstacles (rocks) in the path ahead. The rear camera is mounted rear-centre and is essential for the shuttle reverse strategy described in the navigation documentation, but also for emergency reverse operations.
 
 
 ### What SLAM needs from depth cameras
 
 Depth cameras must publish consistent timestamps and camera frames (`camera_link`, optical frame) and a usable depth product (depth image and/or `sensor_msgs/msg/PointCloud2`). This is still "acquiring measurements and publishing them cleanly", not mapping.
+
+
+### State transition sensors
+
+To enable fully autonomous state transitions, we interpret the robot's physical state via hardware, not just software timers.
+
+For excavation success (triggering navigation to deposition), we monitor bin fill using either a load cell in a bridge configuration on the bin mount, or a time-of-flight distance sensor facing into the bin. The logic is straightforward: if mass exceeds 5kg or fill level exceeds 80%, stop digging and transition to the navigation state.
+
+For deposition confirmation (verifying the dump was successful), we use either a tilt sensor (which can be the existing IMU) or a limit switch on the linear actuator. The logic here is that if the bin angle exceeds 135 degrees, we assume the dump was successful and can transition to the next state.
 
 
 ## QoS and rates (and why we chose them)

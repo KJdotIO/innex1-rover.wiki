@@ -11,7 +11,7 @@ UK Lunabotics autonomy bans using the arena walls for mapping, autonomous naviga
 
 Planning must assume:
 - The world changes run-to-run (random obstacles).
-- The global frame may drift (wheel slip), and any global correction is occasional (start-zone anchors, SLAM when it behaves).
+- The global frame may drift (wheel slip), with corrections provided by SLAM loop closures on terrain features and the start-zone AprilTag anchor.
 - The only thing we really trust moment-to-moment is the local hazard picture.
 
 
@@ -39,7 +39,7 @@ For us, the costmaps are built primarily from live observations:
 - 2D LiDAR: fast obstacle marking in a single plane.
 - Depth-derived hazards: terrain-aware marking (boulders and crater/drop-off areas).
 
-If we do use SLAM, its occupancy grid can be fed into the global costmap as extra context, but it is not required for basic navigation. A pretty global map is nice; not hitting rocks is nicer.
+SLAM's occupancy grid can be fed into the global costmap as extra context, but it is not required for basic navigation. A pretty global map is nice; not hitting rocks is nicer.
 
 
 ## Nav2 in our stack

@@ -1,8 +1,13 @@
 ## Autonomous Navigation Strategy
+The rulebook makes it quite clear that wall-based localisation is not allowed. However, it does not forbid using terrain features such as boulders, crater edges, and berm geometry as landmarks. This distinction is crucial to our approach.
 
-The rulebook makes it quite clear that wall based localisation/navigation is not allowed. This means that traditional "office SLAM" is not an option. Coupled with the fact that the arena is feature poor with a lack of coresponding structures to use as landmarks, we cannot rely on SLAM to provide us with a solid global reference frame.
+To achieve the 600-point Full Autonomy requirement (two or more complete cycles), we cannot rely solely on odometry, which drifts significantly on loose regolith. Our strategy therefore operates on three levels. The Start Zone AprilTag provides our global anchor, serving as the "Absolute Zero" reference. RTAB-Map then uses the internal obstacles (rocks, craters) as visual landmarks to continuously correct drift when the AprilTag is not visible. Finally, the EKF (IMU plus wheel encoders) handles high-frequency control loops for local smoothness.
 
-Instead, we aim for a hybrid approach: dead-reckon locally with a smooth odometry estimate, then periodically correct the global pose using a permitted fixed landmark (the beacon/fiducial mount). This reads like a compromise, because it is, but, it seems, it is also exactly the compromise the arena has been designed to make you take.
+### SLAM Strategy: Feature-Poor Does Not Mean Featureless
+
+The Obstacle Zone is dense with 30-40cm boulders and 50cm craters. To a depth camera, these are massive, unique geometric features that provide excellent landmarks.
+
+The key insight is loop closure. As the rover shuttles back and forth, it passes the same rocks repeatedly. RTAB-Map will recognise these features through visual loop closure, snapping the drifting odometry back to truth. This is particularly valuable in the Excavation Zone, which is the furthest point from the Start Zone. Without SLAM, we would be navigating blind at seven metres from the AprilTag, likely obscured by dust. With SLAM, the local terrain map allows precise navigation even when the global anchor is unavailable.
 
 ### Sensors and why we chose them
 
@@ -26,15 +31,13 @@ A reminder worth stating explicitly because it will save hours later: high covar
 
 Visual odometry (VO/VIO) is an optional input. Active stereo increases the odds it can work (because the IR pattern provides trackable structure in the IR stream), but we do not write the strategy as if it is guaranteed. If VO is stable in our sand tests, we fuse it. If it drops out, the EKF continues on IMU + wheel.
 
-### Global correction without wall-based SLAM
+### Global correction
 
-We are not relying on continuous loop closures against the arena geometry. That would violate both the spirit and the letter of the rules, and it is also brittle in a low-feature environment.
+RTAB-Map provides continuous loop closures using terrain features (rocks, craters) as described above. The AprilTag at the start zone provides the absolute global reference when visible.
 
-Instead, we take advantage of the navigation beacon mounting point provided near the start zone, facing the construction zone. The rulebook also explicitly allows beacons/fiducials to be mounted there for navigation purposes. That fixed landmark becomes our periodic absolute reference.
+We take advantage of the navigation beacon mounting point provided near the start zone, facing the construction zone. The rulebook explicitly allows beacons/fiducials to be mounted there for navigation purposes. That fixed landmark becomes our absolute reference for correcting any residual drift that SLAM cannot resolve.
 
-Operationally, the rover runs mostly in `odom` (smooth, drifting), and occasionally performs a correction when the fiducial is visible. Conceptually, this means we update `map -> odom` when we have a good landmark measurement, while keeping `odom -> base_link` smooth and continuous for Nav2.
-
-Again, this is not a "loop closure" in the traditional SLAM sense. It is closer to: "drive locally, accept drift, then reset drift when you have a trustworthy absolute measurement".
+Operationally, RTAB-Map continuously corrects `map -> odom` using terrain loop closures, while the AprilTag provides a hard reset when visible. The EKF keeps `odom -> base_link` smooth and continuous for Nav2.
 
 ### Tag-based localisation behaviour
 
@@ -46,20 +49,14 @@ When entering the construction/deposition side, the rover slows down and runs a 
 
 If the tag lock fails (obstructed, too far, poor view), we continue on local odometry with reduced speed and more conservative planning, and try again on the next pass.
 
-### Shuttle strategy
+### Shuttle Strategy
 
-The shuttle idea is simple: minimise high-slip manoeuvres, especially in-place 180-degree turns on loose regolith.
+To minimise wheel slip, we are considering two approaches.
 
-We drive forwards towards excavation, then reverse towards deposition/construction. This avoids repeatedly spinning the rover around, which is an easy way to create systematic odometry error through wheel slip and regolith disturbance. Remember that in order to turn, regolith must be pushed aside, which will cause wheels to slip and accumulate error.
+The first is a true shuttle strategy. Outbound, we drive forward with the front camera active. Inbound, we drive in reverse with the rear camera active. This avoids 180-degree turns entirely. This strategy is only viable because we have a rear-facing active stereo camera. We do not reverse blindly on odometry. The rear camera feeds the local costmap, ensuring we do not back into a crater or rock during the return trip.
 
-Reversing is not necessarily "free" either. It demands rear hazard sensing (hence the rear depth camera), plus a controller and planner that behave sensibly when commanded to drive backwards. But if we build those pieces properly, the trade is worth it: fewer aggressive turns, less accumulated slip, and a more repeatable cycle. If we are to continue with regular steering, we will need to do so in large arcs to ensure we do not slip too much. 
+The second approach accepts that we will turn around at each end of the cycle, but we do so in large sweeping arcs rather than tight skid-steering rotations. Turning in place on loose regolith forces the wheels to push material aside, which causes significant slip and odometry error. Wide arcs keep the wheels rolling forward through the turn, reducing both slip and the disturbance to the surface. 
 
-### What we validate early
+### Validation Metrics
 
-This strategy is only as good as the assumptions we test.
-
-The non-negotiables to validate in sand are:
-
-Active stereo depth quality at the ranges we actually use for hazard detection, visual odometry stability (if we intend to fuse it) under realistic speed and lighting, drift per traverse between excavation and deposition before and after tag correction, and AprilTag detection reliability from the approach angles we expect during the run.
-
-If those tests go well, VO/VIO may become a meaningful contributor. If they do not, the system still works, but it does lean harder on IMU + wheel and relies more on frequent landmark corrections.
+We do not graduate from prototype to competition ready until we prove three things. First, drift baseline: less than 5% error over 10 metres on sand using the EKF only. Second, loop closure: successful RTAB-Map relocalisation using only rock obstacles with the AprilTag covered. Third, reverse safety: ten out of ten successful reverse traverses through the obstacle field without collision.
