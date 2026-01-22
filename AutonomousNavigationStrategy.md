@@ -1,7 +1,11 @@
 ## Autonomous Navigation Strategy
 The rulebook makes it quite clear that wall-based localisation is not allowed. However, it does not forbid using terrain features such as boulders, crater edges, and berm geometry as landmarks. This distinction is crucial to our approach.
 
-To achieve the 600-point Full Autonomy requirement (two or more complete cycles), we cannot rely solely on odometry, which drifts significantly on loose regolith. Our strategy therefore operates on three levels. The Start Zone AprilTag provides our global anchor, serving as the "Absolute Zero" reference. RTAB-Map then uses the internal obstacles (rocks, craters) as visual landmarks to continuously correct drift when the AprilTag is not visible. Finally, the EKF (IMU plus wheel encoders) handles high-frequency control loops for local smoothness.
+To achieve the 600-point Full Autonomy requirement (two or more complete cycles), we cannot rely solely on odometry, which drifts significantly on loose regolith. Our strategy therefore operates on three levels:
+
+1. **AprilTag** provides the global anchor, serving as the "Absolute Zero" reference.
+2. **RTAB-Map** uses the internal obstacles (rocks, craters) as visual landmarks to continuously correct drift when the AprilTag is not visible. It owns the `map -> odom` transform.
+3. **cuVSLAM + EKF** handle high-frequency visual odometry and sensor fusion for local smoothness. The EKF owns the `odom -> base_link` transform.
 
 ### SLAM Strategy: Feature-Poor Does Not Mean Featureless
 
@@ -11,9 +15,9 @@ The key insight is loop closure. As the rover shuttles back and forth, it passes
 
 ### Sensors and why we chose them
 
-We will run two active stereo depth cameras, one facing forwards and one facing backwards.
+We run the Orbbec Gemini 2 XL as our primary depth sensor, mounted on a 180° rotating mast. This configuration allows the camera to maintain a continuous lock on the AprilTag regardless of the rover's chassis orientation. The 100mm baseline provides accurate depth at the 7-meter range required to resolve tags from the excavation zone.
 
-The forward camera exists for the obvious reason: we need reliable near-to-mid-range geometry for hazard detection while driving through the obstacle zone and into excavation, and from excavation into the construction/deposition zone. The rear camera is what makes reversing a real option for allowing our rover to reverse without bumping or falling into any hazards, while also allowing for a shuttel strategy to be implemented potentially.
+A potential secondary depth sensor (RealSense D455 or equivalent) is mounted rear-facing to enable the shuttle strategy. The Unitree L1 LiDAR provides 360° situational awareness for emergency stops and personnel detection, though it is not the centrepiece of localisation and most likely not going to be used.
 
 Active stereo matters because passive vision methods are heavily dependent on natural texture. Regolith does not generally offer the sort of sharp, stable features that indoor/warehouse SLAM pipelines utilise, and we cannot just bank on potential interesting features. Active stereo gives us depth via IR projection, which is valuable even if visual odometry ends up being only intermittently useful. It creates artificial texture to help with correspondence finding, which is necessary in a low-feature environment like this one.
 
@@ -23,21 +27,38 @@ LiDAR stays in the stack for near-field obstacle confirmation. It is not the cen
 
 In ROS terms, we keep the standard frame layout `map -> odom -> base_link`.
 
-The localisation layer owns `odom -> base_link` using an EKF (via `robot_localization`). This transform must stay smooth and continuous because planning and control depend on it for local motion.
+We use a layered approach with strict job descriptions:
 
-The EKF fuses IMU and wheel odometry, with the important caveat that wheel odometry is treated as low-trust on regolith due to slip. In practical terms: wheel encoders help with short-term velocity estimation, but we do not pretend they provide reliable position over repeated manoeuvres in loose soil.
+- **RTAB-Map** owns `map -> odom`. It builds the global map and handles loop closure. It also integrates AprilTag detections to provide global resets.
+- **`robot_localization` (EKF)** owns `odom -> base_link`. It fuses cuVSLAM visual odometry, IMU, and wheel encoders. This transform must stay smooth and continuous because planning and control depend on it for local motion.
+
+The EKF fuses cuVSLAM visual odometry, IMU, and wheel odometry. Wheel odometry is treated as low-trust on regolith due to slip. In practical terms: wheel encoders help with short-term velocity estimation, but we do not pretend they provide reliable position over repeated manoeuvres in loose soil.
 
 A reminder worth stating explicitly because it will save hours later: high covariance means low trust, low covariance means high trust.
 
-Visual odometry (VO/VIO) is an optional input. Active stereo increases the odds it can work (because the IR pattern provides trackable structure in the IR stream), but we do not write the strategy as if it is guaranteed. If VO is stable in our sand tests, we fuse it. If it drops out, the EKF continues on IMU + wheel.
+### cuVSLAM
 
-### Global correction
+Visual odometry is provided by Isaac ROS cuVSLAM running on the Jetson Orin Nano Super. The GPU-accelerated pipeline achieves 90-120 FPS at 720p, leaving CPU headroom for Nav2 and motion control.
 
-RTAB-Map provides continuous loop closures using terrain features (rocks, craters) as described above. The AprilTag at the start zone provides the absolute global reference when visible.
+cuVSLAM publishes visual odometry which the EKF consumes. It does not own `map -> odom`. Its job is to track the thousands of IR-projected features on the sand and tell the EKF exactly how many centimetres the rover just moved.
 
-We take advantage of the navigation beacon mounting point provided near the start zone, facing the construction zone. The rulebook explicitly allows beacons/fiducials to be mounted there for navigation purposes. That fixed landmark becomes our absolute reference for correcting any residual drift that SLAM cannot resolve.
+Active stereo (IR projection from the Gemini 2 XL) provides trackable texture on visually uniform sand. If VSLAM degrades (dust on lens, extreme lighting), the EKF continues on IMU + wheel odometry.
 
-Operationally, RTAB-Map continuously corrects `map -> odom` using terrain loop closures, while the AprilTag provides a hard reset when visible. The EKF keeps `odom -> base_link` smooth and continuous for Nav2.
+### Global correction (RTAB-Map)
+
+RTAB-Map subscribes to the fused odometry from the EKF and the depth images from the Gemini 2 XL. It builds the global 3D map and provides continuous loop closures using terrain features (rocks, craters).
+
+RTAB-Map owns `map -> odom`. When it detects the AprilTag or recognises a previously-seen landmark, it calculates the accumulated drift and shifts the `map -> odom` transform to snap the rover back to its true global position.
+
+We take advantage of the navigation beacon mounting point provided near the start zone, facing the construction zone. The rulebook explicitly allows beacons/fiducials to be mounted there for navigation purposes. That fixed landmark becomes our absolute reference for correcting any residual drift.
+
+RTAB-Map has a dedicated "Landmark" input specifically designed for AprilTag-based resets. This would require significant custom C++ work to replicate in cuVSLAM.
+
+### Rotating mast behaviour
+
+The primary camera is mounted on a mast that rotates independently of the chassis. This allows the rover to maintain a visual lock on the AprilTag throughout the entire traverse, regardless of chassis orientation.
+
+During outbound travel to the excavation zone, the mast tracks forward. During the return trip (reversing), the mast rotates and will have the AprilTag in view. This provides continuous global correction even when the chassis is oriented away from the anchor.
 
 ### Tag-based localisation behaviour
 
@@ -51,11 +72,11 @@ If the tag lock fails (obstructed, too far, poor view), we continue on local odo
 
 ### Shuttle Strategy
 
-To minimise wheel slip, we are considering two approaches.
+We use a shuttle strategy to minimise wheel slip. Outbound, we drive forward with the mast-mounted camera active. Inbound, we drive in reverse with the rear camera feeding the local costmap. This avoids 180-degree turns entirely.
 
-The first is a true shuttle strategy. Outbound, we drive forward with the front camera active. Inbound, we drive in reverse with the rear camera active. This avoids 180-degree turns entirely. This strategy is only viable because we have a rear-facing active stereo camera. We do not reverse blindly on odometry. The rear camera feeds the local costmap, ensuring we do not back into a crater or rock during the return trip.
+Skid steering on loose regolith causes significant slip and odometry error. By eliminating in-place rotation, we preserve odometry accuracy and reduce disturbance to the surface.
 
-The second approach accepts that we will turn around at each end of the cycle, but we do so in large sweeping arcs rather than tight skid-steering rotations. Turning in place on loose regolith forces the wheels to push material aside, which causes significant slip and odometry error. Wide arcs keep the wheels rolling forward through the turn, reducing both slip and the disturbance to the surface. 
+The rear camera does not need to match the primary sensor's capabilities. It only needs to confirm that the reverse path is clear of obstacles.
 
 ### Validation Metrics
 

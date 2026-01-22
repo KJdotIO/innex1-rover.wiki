@@ -90,17 +90,15 @@ Active projection isn't magic and it has its own failure modes (strong sunlight,
 
 #### Cameras considered (decision record)
 
-**Intel RealSense (D435i / D455)** is popular in ROS land for a reason: the `realsense-ros` wrapper is widely used, actively maintained, and has lots of existing examples/configurations to copy. The risk with RealSense is that standard IR projectors can wash out in bright light or become noisy in heavy dust clouds. If we use RealSense, we must implement mechanical dust covers or air-blowers, and lens wipes are mandatory between runs.
+**Orbbec Gemini 2 XL** is our primary depth sensor. It features a 100mm baseline, which is critical for maintaining depth accuracy at the 7-meter mark required to resolve AprilTags from the excavation zone. It utilizes active IR stereo (infrared enhanced) to generate texture on visually uniform sand. The Gemini 2 XL supports Gigabit Ethernet (PoE), which provides a more robust physical connection than USB-C for high-vibration rover environments.
 
-**Orbbec Gemini (e.g., Gemini 2 XL)** looks strong on paper for wide coverage and range, and (crucially) Orbbec provides an official ROS 2 wrapper (`OrbbecSDK_ROS2`). There's also a useful practical comparison from OpenCV that discusses depth stability and range behaviour in real scenes. The Gemini 2 XL in particular offers superior performance in adverse lighting conditions.
+**Intel RealSense (D455)** is our secondary/backup option. It has a 95mm baseline and global shutter sensors. While the software support is excellent, it lacks the IP65 rating and PoE connectivity of the industrial Orbbec variants.
 
-**Luxonis OAK-D family (e.g., OAK-D Pro)** is interesting because it's cost-competitive and has a proper ROS 2 driver with documented setup (DepthAI ROS driver). Luxonis also publish depth accuracy guidance showing that error depends heavily on baseline and distance, which is why "OAK-D accuracy" isn't one number. The OAK-D Pro variant handles challenging lighting better than the base models.
+**Unitree L1 LiDAR** is used for 360° situational awareness. While its "4D" naming is marketing for intensity data, its 360° x 90° FOV makes it an ideal safety bumper for detecting obstacles in the rover's immediate perimeter, although, we dont have plans to use this.
 
-We look to prioritise **Orbbec Gemini 2 XL** or **Luxonis OAK-D Pro** for their superior performance in adverse lighting and dust conditions.
+#### Camera mounting and rotation
 
-#### Camera mounting configuration
-
-The front camera is mounted high and angled down. This allows it to detect both negative obstacles (craters) and positive obstacles (rocks) in the path ahead. The rear camera is mounted rear-centre and is essential for the shuttle reverse strategy described in the navigation documentation, but also for emergency reverse operations.
+The primary camera is mounted on a 180° rotating mast. This allows the sensor to maintain a continuous lock on the global anchor (AprilTag) regardless of the rover's chassis orientation. The mast uses a slip-ring to allow for continuous rotation without cable binding.
 
 
 ### What SLAM needs from depth cameras

@@ -28,22 +28,42 @@ Perception runs a few jobs in parallel because they answer different questions:
 
 Perception plugs into the standard ROS frame layout `map → odom → base_link` (see REP-105).
 
-For this project:
+For this project, we use a layered approach with strict job descriptions:
 
-- AprilTag-based global correction publishes `map → odom`. This transform shifts when we detect the beacon and apply a global pose correction.
+- **RTAB-Map** publishes `map → odom`. This is the global SLAM layer. It builds the long-term map and handles loop closure. It also integrates AprilTag detections to provide global resets. This transform jumps when we relocalise.
 
-- `robot_localization` publishes `odom → base_link`. This transform stays smooth and is what Nav2/control use for local motion.
+- **`robot_localization` (EKF)** publishes `odom → base_link`. This fuses cuVSLAM visual odometry, IMU, and wheel encoders. This transform stays smooth and is what Nav2/control use for local motion.
 
 Perception itself doesn't usually publish TF. It makes sure all the observations it produces live in sensible frames. For example, hazards and tags can be expressed in `base_link`, `odom`, or `map` when needed, depending on who is consuming them.
 
 
-## SLAM (rtabmap) — global mapping and drift correction
+## SLAM — layered approach with cuVSLAM and RTAB-Map
 
-SLAM (Simultaneous Localisation and Mapping) is the part that builds a map while keeping track of where we are in it. Its purpose is long-term localisation and drift correction.
+SLAM (Simultaneous Localisation and Mapping) builds a map while keeping track of where we are in it. We use a layered approach with two systems that have strict job descriptions.
 
-We use RTAB‑Map as our SLAM system in ROS 2, via `rtabmap_ros`, running in RGB-D mode (visual plus depth). The front RGB-D camera and odometry feed into RTAB‑Map, which extracts SURF or ORB features from the scene. Memory management is important for long runs: we enable the Working Memory (WM) versus Long-Term Memory (LTM) system to prevent CPU overload as the map grows.
+### cuVSLAM
 
-RTAB‑Map produces the `map → odom` transform that corrects odometry drift over time. Critically, we map obstacles as features. We do not map walls. The boulders and crater edges in the obstacle zone provide the visual landmarks that RTAB‑Map uses for loop closure.
+NVIDIA Isaac ROS Visual SLAM (cuVSLAM) runs on the Jetson Orin Nano Super. It offloads feature extraction, tracking, and bundle adjustment to the GPU, achieving 90-120 FPS at 720p with less than 15% CPU usage.
+
+cuVSLAM publishes high-frequency visual odometry which the EKF consumes. It does not own `map → odom`. Its job is to track the thousands of IR-projected features on the sand and tell the EKF exactly how many centimetres the rover just moved.
+
+The Gemini 2 XL's active IR projection generates texture on visually uniform sand, providing trackable features where passive stereo would struggle.
+
+### RTAB-Map
+
+RTAB-Map subscribes to the fused odometry from the EKF and the depth images from the Gemini 2 XL. It builds the global 3D map and handles loop closure when it recognises terrain features (boulders, crater edges).
+
+RTAB-Map owns `map → odom`. When it detects the AprilTag or recognises a previously-seen landmark, it calculates the accumulated drift and shifts the `map → odom` transform to snap the rover back to its true global position.
+
+RTAB-Map has a dedicated "Landmark" input specifically designed for AprilTag-based resets. This would require significant custom C++ work to replicate in cuVSLAM.
+
+Critically, we map obstacles as features. We do not map walls. The boulders and crater edges in the obstacle zone provide the visual landmarks that RTAB-Map uses for loop closure.
+
+### Why both?
+
+If we only used cuVSLAM, we would have great odometry but no easy way to integrate the AprilTag for the "Absolute Zero" fix. If we only used RTAB-Map, the CPU would be so bogged down tracking features that the rover would react to a crater after it had already fallen into it.
+
+By using both, we use the GPU for fast local motion and the CPU for long-term memory and tag-matching.
 
 SLAM is *not* our collision avoidance system. It does not stop us hitting the rock directly in front of us at this instant. That's hazards and costmaps.
 
@@ -55,7 +75,7 @@ Depth cameras are our main "what's in front of me" sensor. Perception takes thei
 
 For our purposes, we care about positive obstacles (things sticking up out of the surface, like boulders) and negative obstacles (things missing from the surface, like craters or drop-offs).
 
-The pipeline takes depth clouds from both the front and rear cameras and applies filtering before costmap integration. First, a voxel grid filter downsamples the point cloud to a manageable density. Then a Statistical Outlier Removal (SOR) filter removes noise points that would otherwise create phantom obstacles.
+The pipeline takes depth clouds from the mast-mounted camera and applies filtering before costmap integration. The active IR projection from the Gemini 2 XL generates artificial texture, improving depth quality on visually uniform sand. First, a voxel grid filter downsamples the point cloud to a manageable density. Then a Statistical Outlier Removal (SOR) filter removes noise points that would otherwise create phantom obstacles.
 
 The filtered points feed into the Nav2 obstacle layer. Marking adds new obstacles to the costmap as they are detected. Clearing uses raytracing to remove obstacles that are no longer present, which is important as the rover moves and the scene changes. The inflation layer then expands obstacles by a tuned radius of 0.35 metres (robot radius plus buffer) with aggressive cost decay to ensure we do not hug rocks too closely.
 
@@ -68,7 +88,7 @@ We use artificial landmarks at important locations. Per the rulebook, they are o
 
 We use the `apriltag_ros` node for detection. To save compute, detection is only active when the rover is in the Start Zone or Deposition Zone. There is no point running the detector when the tag is not visible.
 
-When a tag is detected, `apriltag_ros` produces a `pose_with_covariance` which feeds into `robot_localization`. This is treated as a discontinuous jump rather than a smooth correction, effectively resetting the global pose to match the known tag location.
+When a tag is detected, `apriltag_ros` produces a `pose_with_covariance` which feeds into RTAB-Map's landmark input. RTAB-Map then shifts the `map → odom` transform to snap the rover back to its true global position.
 
 
 ## Costmap inputs (what Nav2 actually drives on)
@@ -91,5 +111,6 @@ Critically: costmaps can (and should) work even if SLAM is disabled or unreliabl
 
 ## Further reading
 
-- RTAB‑Map ROS wrapper overview: http://wiki.ros.org/rtabmap_ros
-- RTAB‑Map ROS 2 package source: https://github.com/introlab/rtabmap_ros
+- Isaac ROS Visual SLAM documentation: https://nvidia-isaac-ros.github.io/repositories_and_packages/isaac_ros_visual_slam/index.html
+- RTAB-Map ROS 2 package: https://github.com/introlab/rtabmap_ros
+- Orbbec Gemini 2 XL datasheet: https://www.orbbec.com/products/stereo-vision-camera/gemini-2xl/
