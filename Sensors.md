@@ -90,7 +90,9 @@ Active projection isn't magic and it has its own failure modes (strong sunlight,
 
 #### Cameras considered (decision record)
 
-**Orbbec Gemini 2 XL** is our primary depth sensor. It features a 100mm baseline, which is critical for maintaining depth accuracy at the 7-meter mark required to resolve AprilTags from the excavation zone. It utilizes active IR stereo (infrared enhanced) to generate texture on visually uniform sand. The Gemini 2 XL supports Gigabit Ethernet (PoE), which provides a more robust physical connection than USB-C for high-vibration rover environments.
+**Orbbec Gemini 2 XL** is a primary depth sensor. It features a 100mm baseline, which is critical for maintaining depth accuracy at the 7-meter mark required to resolve AprilTags from the excavation zone. It utilizes active IR stereo (infrared enhanced) to generate texture on visually uniform sand. The Gemini 2 XL supports Gigabit Ethernet (PoE), which provides a more robust physical connection than USB-C for high-vibration rover environments.
+
+**Luxonis OAK-D Pro PoE** is a primary candidate for the perception stack. It features an IP65 dust tight enclosure and M12 X-coded Ethernet connectors, which directly address the dust ingress and vibration risks of the Moon Yard. Crucially, it utilises an active IR dot projector to generate texture on featureless regolith, ensuring robust VSLAM performance. Its on board VPU allows depth processing to be offloaded from the main Jetson compute, optimising system resources.
 
 **Intel RealSense (D455)** is our secondary/backup option. It has a 95mm baseline and global shutter sensors. While the software support is excellent, it lacks the IP65 rating and PoE connectivity of the industrial Orbbec variants.
 
