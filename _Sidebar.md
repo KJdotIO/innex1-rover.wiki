@@ -12,7 +12,7 @@
 - [[Sensors]]
 - [[Perception]]
 - [[Localisation]]
-- [[Extended Kalman Filtering (EKF)]]
+- [[Extended Kalman Filtering Algorithm (EKF)]]
 - [[Planning]]
 - [[Control]]
 
