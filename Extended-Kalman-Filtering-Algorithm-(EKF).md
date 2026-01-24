@@ -12,3 +12,5 @@ The following is a flowchart representation of the sensor data supplied from the
 
 ## Further Reading: 
 - An excellent expository piece on the mathematics of the EKF, code excerpts and performance analytics for its efficiency: https://soulhackerslabs.com/sensor-fusion-with-the-extended-kalman-filter-in-ros-2-d33dbab1829d  
+- Official EKF.yaml configuration file in the robot_localization package with detailed description of parameters and data types: https://github.com/cra-ros-pkg/robot_localization/blob/rolling-devel/params/ekf.yaml
+- The most thorough OOP (Object-Oriented Programming) Class Structure I have come across for the implementation of EKF-based SLAM (Simultaneous Localization and Mapping). It is a valuable resource for the construction of our own class structure: https://github.com/liuji1031/slam_ekf_ros2/blob/main/slam_ekf/slam_ekf/slam_ekf_node.py#L89
