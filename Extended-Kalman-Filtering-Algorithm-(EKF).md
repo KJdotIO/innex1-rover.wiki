@@ -9,3 +9,6 @@ We linearize the non-linearity by using first order Taylor polynomials which use
 ## Pseudocode 
 ## Flowchart for Sensor Fusion 
 The following is a flowchart representation of the sensor data supplied from the RGB-D camera and IMU and the 'state correction' and 'state prediction' subsystems of the EKF filter. 
+
+## Further Reading: 
+- An excellent expository piece on the mathematics of the EKF, code excerpts and performance analytics for its efficiency: https://soulhackerslabs.com/sensor-fusion-with-the-extended-kalman-filter-in-ros-2-d33dbab1829d  
