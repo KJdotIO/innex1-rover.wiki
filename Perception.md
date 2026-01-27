@@ -47,11 +47,11 @@ NVIDIA Isaac ROS Visual SLAM (cuVSLAM) runs on the Jetson Orin Nano Super. It of
 
 cuVSLAM publishes high-frequency visual odometry which the EKF consumes. It does not own `map → odom`. Its job is to track the thousands of IR-projected features on the sand and tell the EKF exactly how many centimetres the rover just moved.
 
-The Gemini 2 XL's active IR projection generates texture on visually uniform sand, providing trackable features where passive stereo would struggle.
+The OAK-D Pro's active IR projection generates texture on visually uniform sand, providing trackable features where passive stereo would struggle.
 
 ### RTAB-Map
 
-RTAB-Map subscribes to the fused odometry from the EKF and the depth images from the Gemini 2 XL. It builds the global 3D map and handles loop closure when it recognises terrain features (boulders, crater edges).
+RTAB-Map subscribes to the fused odometry from the EKF and the depth images from the OAK-D Pro. It builds the global 3D map and handles loop closure when it recognises terrain features (boulders, crater edges).
 
 RTAB-Map owns `map → odom`. When it detects the AprilTag or recognises a previously-seen landmark, it calculates the accumulated drift and shifts the `map → odom` transform to snap the rover back to its true global position.
 
@@ -75,11 +75,20 @@ Depth cameras are our main "what's in front of me" sensor. Perception takes thei
 
 For our purposes, we care about positive obstacles (things sticking up out of the surface, like boulders) and negative obstacles (things missing from the surface, like craters or drop-offs).
 
-The pipeline takes depth clouds from the mast-mounted camera and applies filtering before costmap integration. The active IR projection from the Gemini 2 XL generates artificial texture, improving depth quality on visually uniform sand. First, a voxel grid filter downsamples the point cloud to a manageable density. Then a Statistical Outlier Removal (SOR) filter removes noise points that would otherwise create phantom obstacles.
+The pipeline takes depth clouds from the dual-fixed cameras and applies filtering before costmap integration. To optimise compute and bandwidth, we only enable the relevant camera for the current travel direction: the front camera for `OUTBOUND` travel (navigation and excavation) and the rear camera for `INBOUND` travel (reversing to dump).
+
+The active IR projection from the OAK-D Pro generates artificial texture, improving depth quality on visually uniform sand. First, a voxel grid filter downsamples the point cloud to a manageable density. Then a Statistical Outlier Removal (SOR) filter removes noise points that would otherwise create phantom obstacles.
 
 The filtered points feed into the Nav2 obstacle layer. Marking adds new obstacles to the costmap as they are detected. Clearing uses raytracing to remove obstacles that are no longer present, which is important as the rover moves and the scene changes. The inflation layer then expands obstacles by a tuned radius of 0.35 metres (robot radius plus buffer) with aggressive cost decay to ensure we do not hug rocks too closely.
 
 This output is deliberately local and reactive: it should be good at "what's unsafe in front of me right now", not at producing a beautiful long-term terrain model.
+
+
+## YOLO and Advanced Detection
+
+While standard voxel-based depth detection is our baseline for avoiding boulders, YOLO may prove useful for more complex hazard identification, such as distinguishing crater rims from surface noise.
+
+Our approach is to begin with regular depth for obstacle detection. If the standard voxel grid approach proves inefficient or fails to reliably identify negative obstacles, we will transition to a YOLO-based model. We intend to evaluate YOLO by training a custom model for regolith features to run on the OAK-D Pro's onboard RVC2 chip, offloading the inference from the Jetson.
 
 
 ## AprilTag detection (absolute ground truth)
@@ -113,4 +122,4 @@ Critically: costmaps can (and should) work even if SLAM is disabled or unreliabl
 
 - Isaac ROS Visual SLAM documentation: https://nvidia-isaac-ros.github.io/repositories_and_packages/isaac_ros_visual_slam/index.html
 - RTAB-Map ROS 2 package: https://github.com/introlab/rtabmap_ros
-- Orbbec Gemini 2 XL datasheet: https://www.orbbec.com/products/stereo-vision-camera/gemini-2xl/
+- Luxonis OAK-D Pro datasheet: https://docs.luxonis.com/projects/hardware/en/latest/pages/DM9098pro/

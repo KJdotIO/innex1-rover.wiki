@@ -47,9 +47,7 @@ This section is our interface contract: what data each sensor provides to the re
 
 ### IMU
 
-The IMU should publish `sensor_msgs/msg/Imu` at high frequency (100Hz or higher), which contains orientation, angular velocity, linear acceleration, and covariances (how noisy each measurement is). Covariances matter because they're how sensor fusion later decides whether to trust the IMU a lot, a little, or not at all.
-
-We treat IMU orientation and angular velocity as high-value signals because they remain useful even when wheels slip and the terrain is inconsistent. The IMU is also crucial for detecting pitch and roll hazards when the rover approaches crater edges.
+The IMU should publish `sensor_msgs/msg/Imu` at high frequency (100Hz or higher). We utilise the onboard **BNO085/086** IMU from the primary (front) depth camera. This provides orientation, angular velocity, linear acceleration, and covariances. We treat IMU orientation and angular velocity as high-value signals because they remain useful even when wheels slip and the terrain is inconsistent. The IMU is also crucial for detecting pitch and roll hazards when the rover approaches crater edges.
 
 
 ### Encoders (wheel odometry)
@@ -90,17 +88,22 @@ Active projection isn't magic and it has its own failure modes (strong sunlight,
 
 #### Cameras considered (decision record)
 
-**Orbbec Gemini 2 XL** is a primary depth sensor. It features a 100mm baseline, which is critical for maintaining depth accuracy at the 7-meter mark required to resolve AprilTags from the excavation zone. It utilizes active IR stereo (infrared enhanced) to generate texture on visually uniform sand. The Gemini 2 XL supports Gigabit Ethernet (PoE), which provides a more robust physical connection than USB-C for high-vibration rover environments.
+**Luxonis OAK-D Pro** is the finalised choice for the perception stack. We are most likely to obtain two units to enable a front and rear configuration. It features an IP66 dust-tight enclosure and utilizes an **active IR dot projector** to generate texture on featureless regolith, ensuring robust VSLAM performance. The **Fixed-Focus (FF)** variant was selected to withstand the high-frequency vibrations of the chassis. Its onboard VPU (RVC2) allows depth processing and spatial AI to be offloaded from the main Jetson compute, optimising system resources.
 
-**Luxonis OAK-D Pro PoE** is a primary candidate for the perception stack. It features an IP65 dust tight enclosure and M12 X-coded Ethernet connectors, which directly address the dust ingress and vibration risks of the Moon Yard. Crucially, it utilises an active IR dot projector to generate texture on featureless regolith, ensuring robust VSLAM performance. Its on board VPU allows depth processing to be offloaded from the main Jetson compute, optimising system resources.
+**Orbbec Gemini 435Le** was a primary candidate. It features a 100mm baseline and active IR stereo. While robust, the Luxonis ecosystem was preferred for its integrated spatial AI capabilities and sponsorship availability.
 
-**Intel RealSense (D455)** is our secondary/backup option. It has a 95mm baseline and global shutter sensors. While the software support is excellent, it lacks the IP65 rating and PoE connectivity of the industrial Orbbec variants.
+**Intel RealSense (D455)** was our secondary/backup option. It has a 95mm baseline and global shutter sensors. While the software support is excellent, it lacks a native IP rating and the industrial connectivity of the other variants.
 
-**Unitree L1 LiDAR** is used for 360° situational awareness. While its "4D" naming is marketing for intensity data, its 360° x 90° FOV makes it an ideal safety bumper for detecting obstacles in the rover's immediate perimeter, although, we dont have plans to use this.
+**Unitree L1 LiDAR** was considered for 360° situational awareness. While its "4D" naming is marketing for intensity data, its 360° x 90° FOV makes it an ideal safety bumper, though we do not currently have plans to integrate it.
 
 #### Camera mounting and rotation
 
-The primary camera is mounted on a 180° rotating mast. This allows the sensor to maintain a continuous lock on the global anchor (AprilTag) regardless of the rover's chassis orientation. The mast uses a slip-ring to allow for continuous rotation without cable binding.
+Early in the design phase, a **180° rotating mast** with a slip-ring was considered to assist with reversing and to also get a lock on the global anchor (AprilTag) using only one depth camera. However, due to developments with sponsorship, we are using a **dual-fixed camera arrangement** (front and rear). We now dont have to worry about the mechanical complexity and vibration of a mast. The front camera handles forward navigation and excavation, while the rear camera enables safe reversing during the "shuttle" return trip.
+
+
+### Hardware integration
+
+Due to the extreme vibration of the skid-steer chassis, we utilise **screw-locking USB-C cables** for the OAK-D Pro units. The cameras feature dedicated mounting points for these cables, ensuring the connection remains physically secure throughout the mission.
 
 
 ### What SLAM needs from depth cameras

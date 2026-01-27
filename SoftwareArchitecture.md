@@ -4,7 +4,7 @@ flowchart LR
     subgraph Sensors["SENSORS"]
         IMU[IMU]
         Encoders[Encoders]
-        Depth_Cams[Depth Cams]
+        Depth_Cams[Luxonis OAK-D Pro x2]
         Lidar_2D[LiDAR 2D]
     end
 

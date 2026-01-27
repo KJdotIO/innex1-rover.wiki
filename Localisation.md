@@ -24,15 +24,15 @@ Localisation is everything between `odom` and `base_link`. It keeps that transfo
 
 ## Extended Kalman Filter
 
-We use `robot_localization` as an Extended Kalman Filter (EKF).
+We use `robot_localization` as an Extended Kalman Filter (EKF). It fuses multiple odometry sources into a single smooth transform.
 
 It fuses:
 
-- cuVSLAM visual odometry (`nav_msgs/msg/Odometry` from Isaac ROS VSLAM)
-- IMU data (`sensor_msgs/msg/Imu`)
-- Wheel odometry (`nav_msgs/msg/Odometry` from encoders, low trust)
+- cuVSLAM (rgbd_odom for development) visual odometry (`nav_msgs/msg/Odometry` from Isaac ROS VSLAM).
+- IMU data (`sensor_msgs/msg/Imu`) from the **front-facing OAK-D Pro**.
+- Wheel odometry (`nav_msgs/msg/Odometry` from encoders, low trust, though we are considering not using it at all due to the anture of the arena).
 
-cuVSLAM is the primary odometry source. It runs on the GPU at 90-120 FPS, tracking features projected by the Gemini 2 XL's active IR. IMU provides orientation and angular velocity. Wheel odometry is fused with high covariance (low trust) since it will slip on regolith.
+cuVSLAM is the primary odometry source. It runs on the GPU at 90-120 FPS, tracking features projected by the OAK-D Pro's active IR. We prefer the front-facing camera's IMU for the EKF to maintain a consistent reference frame during navigation.
 
 The EKF runs in a mostly 2D mindset (x, y, yaw), since the arena is effectively flat. It outputs:
 
@@ -41,19 +41,30 @@ The EKF runs in a mostly 2D mindset (x, y, yaw), since the arena is effectively 
 
 Everything else in the stack treats this as "the truth" for local motion.
 
+### RVC2 Offloading
+
+To ensure the Jetson Orin Nano Super remains responsive for high-level planning and global SLAM, we offload intensive computer vision tasks to the OAK-D Pro's **RVC2 (Robotics Vision Core 2)** chip. 
+
+The camera hardware performs:
+- On-device stereo depth calculation.
+- Feature extraction and hardware-level timestamp synchronisation for the IMU.
+- Initial spatial processing (if YOLO is active).
+
+This offloading reduces the CPU/GPU load on the Jetson, allowing `cuVSLAM` and `RTAB-Map` to run with minimal latency.
+
 ### cuVSLAM
 
 We run NVIDIA Isaac ROS Visual SLAM on the Jetson Orin Nano Super. This offloads feature extraction and tracking to the GPU, achieving 90-120 FPS at 720p with less than 15% CPU usage. This leaves the 6-core ARM free for Nav2 path planning and motion control.
 
 The Orin Nano Super provides 67 TOPS and 102 GB/s memory bandwidth, which is sufficient to run high-resolution stereo VSLAM concurrently with costmap generation.
 
-cuVSLAM does not own `map → odom`. It publishes visual odometry which the EKF consumes. The active IR projection from the Gemini 2 XL provides trackable texture even on visually uniform sand.
+cuVSLAM does not own `map → odom`. It publishes visual odometry which the EKF consumes. The active IR projection from the OAK-D Pro provides trackable texture even on visually uniform sand.
 
-If VSLAM degrades (dust on lens, extreme lighting), the EKF continues on IMU + wheel odometry as a fallback.
+If VSLAM degrades due to dust on lens, we will use pressurised air to clean the lens.
 
 ### RTAB-Map
 
-RTAB-Map subscribes to the fused odometry from the EKF and the depth images from the Gemini 2 XL. It builds the global 3D map and handles loop closure when it recognises terrain features (boulders, crater edges).
+RTAB-Map subscribes to the fused odometry from the EKF and the depth images from the OAK-D Pro. It builds the global 3D map and handles loop closure when it recognises terrain features (boulders, crater edges).
 
 RTAB-Map owns `map → odom`. When it detects the AprilTag or recognises a previously-seen landmark, it calculates the accumulated drift and shifts the `map → odom` transform to snap the rover back to its true global position.
 

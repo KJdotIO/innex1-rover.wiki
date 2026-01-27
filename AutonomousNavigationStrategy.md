@@ -15,9 +15,7 @@ The key insight is loop closure. As the rover shuttles back and forth, it passes
 
 ### Sensors and why we chose them
 
-We run the Orbbec Gemini 2 XL as our primary depth sensor, mounted on a 180° rotating mast. This configuration allows the camera to maintain a continuous lock on the AprilTag regardless of the rover's chassis orientation. The 100mm baseline provides accurate depth at the 7-meter range required to resolve tags from the excavation zone.
-
-A potential secondary depth sensor (RealSense D455 or equivalent) is mounted rear-facing to enable the shuttle strategy. The Unitree L1 LiDAR provides 360° situational awareness for emergency stops and personnel detection, though it is not the centrepiece of localisation and most likely not going to be used.
+We run the **Luxonis OAK-D Pro** as our primary depth sensor. We have moved to a dual-fixed configuration (front and rear) to enable our shuttle navigation strategy without the mechanical complexity of a rotating mast. The OAK-D Pro was selected for its IP66 dust protection, active IR dot projector, and its ability to offload computer vision tasks to its onboard RVC2 chip.
 
 Active stereo matters because passive vision methods are heavily dependent on natural texture. Regolith does not generally offer the sort of sharp, stable features that indoor/warehouse SLAM pipelines utilise, and we cannot just bank on potential interesting features. Active stereo gives us depth via IR projection, which is valuable even if visual odometry ends up being only intermittently useful. It creates artificial texture to help with correspondence finding, which is necessary in a low-feature environment like this one.
 
@@ -42,11 +40,11 @@ Visual odometry is provided by Isaac ROS cuVSLAM running on the Jetson Orin Nano
 
 cuVSLAM publishes visual odometry which the EKF consumes. It does not own `map -> odom`. Its job is to track the thousands of IR-projected features on the sand and tell the EKF exactly how many centimetres the rover just moved.
 
-Active stereo (IR projection from the Gemini 2 XL) provides trackable texture on visually uniform sand. If VSLAM degrades (dust on lens, extreme lighting), the EKF continues on IMU + wheel odometry.
+Active stereo (IR projection from the OAK-D Pro) provides trackable texture on visually uniform sand. If VSLAM degrades (dust on lens, extreme lighting), the EKF continues on IMU + wheel odometry.
 
 ### Global correction (RTAB-Map)
 
-RTAB-Map subscribes to the fused odometry from the EKF and the depth images from the Gemini 2 XL. It builds the global 3D map and provides continuous loop closures using terrain features (rocks, craters).
+RTAB-Map subscribes to the fused odometry from the EKF and the depth images from the OAK-D Pro. It builds the global 3D map and provides continuous loop closures using terrain features (rocks, craters) and landmarks (AprilTags).
 
 RTAB-Map owns `map -> odom`. When it detects the AprilTag or recognises a previously-seen landmark, it calculates the accumulated drift and shifts the `map -> odom` transform to snap the rover back to its true global position.
 
@@ -54,11 +52,11 @@ We take advantage of the navigation beacon mounting point provided near the star
 
 RTAB-Map has a dedicated "Landmark" input specifically designed for AprilTag-based resets. This would require significant custom C++ work to replicate in cuVSLAM.
 
-### Rotating mast behaviour
+### Dual-fixed camera behaviour
 
-The primary camera is mounted on a mast that rotates independently of the chassis. This allows the rover to maintain a visual lock on the AprilTag throughout the entire traverse, regardless of chassis orientation.
+While a rotating mast was considered early in the project, we have opted for a more robust dual-fixed camera configuration. The front-facing OAK-D Pro serves as the primary navigation and excavation sensor. During outbound travel, it provides the depth data needed for obstacle avoidance and the visual features for cuVSLAM.
 
-During outbound travel to the excavation zone, the mast tracks forward. During the return trip (reversing), the mast rotates and will have the AprilTag in view. This provides continuous global correction even when the chassis is oriented away from the anchor.
+The rear-facing camera is enabled during the return journey to provide situational awareness and costmap marking while the rover reverses. By switching between cameras based on travel direction, we maintain visibility of our path without the mechanical failure points and vibration issues associated with a rotating mast and slip-ring.
 
 ### Tag-based localisation behaviour
 
