@@ -16,10 +16,10 @@ This means we can't rely on the usual "indoor robotics cheat codes" (nice straig
 
 Perception runs a few jobs in parallel because they answer different questions:
 
-- Where am I over time?
-    - This is SLAM and/or global anchoring. It keeps our global position reasonable, but in this competition it must not use walls as references.
+ - Where am I over time?
+    - This is map-building support for localisation and global anchoring. It keeps global drift bounded, but must not use walls as references.
 - What is safe to traverse right now?
-    - This is hazard detection from depth and LiDAR: finding obstacles above the ground and craters/drop-offs below it.
+    - This is hazard detection from depth: finding obstacles above the ground and craters/drop-offs below it.
 - Where is a known landmark?
     - This is AprilTag (or similar) detection for artificial landmarks like the start-zone targets allowed by the rulebook.
 
@@ -28,44 +28,34 @@ Perception runs a few jobs in parallel because they answer different questions:
 
 Perception plugs into the standard ROS frame layout `map → odom → base_link` (see REP-105).
 
-For this project, we use a layered approach with strict job descriptions:
+For this project, we use a layered approach with strict job descriptions.
 
-- **RTAB-Map** publishes `map → odom`. This is the global SLAM layer. It builds the long-term map and handles loop closure. It also integrates AprilTag detections to provide global resets. This transform jumps when we relocalise.
+### Current implementation (`main`)
 
-- **`robot_localization` (EKF)** publishes `odom → base_link`. This fuses cuVSLAM visual odometry, IMU, and wheel encoders. This transform stays smooth and is what Nav2/control use for local motion.
+- **Local EKF (`ekf_filter_node_odom`)** publishes `odom → base_footprint` for smooth local motion.
+- **Global EKF (`ekf_filter_node_map`)** publishes `map → odom` and applies global correction from `/tag_pose`.
+- **RTAB-Map SLAM** runs with TF publishing disabled and is used as a map builder.
 
 Perception itself doesn't usually publish TF. It makes sure all the observations it produces live in sensible frames. For example, hazards and tags can be expressed in `base_link`, `odom`, or `map` when needed, depending on who is consuming them.
 
 
-## SLAM — layered approach with cuVSLAM and RTAB-Map
+## Map-building and odometry
 
-SLAM (Simultaneous Localisation and Mapping) builds a map while keeping track of where we are in it. We use a layered approach with two systems that have strict job descriptions.
+We currently use RTAB-Map odometry (`rgbd_odometry`) plus RTAB-Map SLAM in map-building mode.
 
-### cuVSLAM
+### RTAB-Map odometry (`rgbd_odometry`)
 
-NVIDIA Isaac ROS Visual SLAM (cuVSLAM) runs on the Jetson Orin Nano Super. It offloads feature extraction, tracking, and bundle adjustment to the GPU, achieving 90-120 FPS at 720p with less than 15% CPU usage.
-
-cuVSLAM publishes high-frequency visual odometry which the EKF consumes. It does not own `map → odom`. Its job is to track the thousands of IR-projected features on the sand and tell the EKF exactly how many centimetres the rover just moved.
-
-The OAK-D Pro's active IR projection generates texture on visually uniform sand, providing trackable features where passive stereo would struggle.
+`rgbd_odometry` publishes `/visual_odometry`, which both EKFs consume. This is the visual odometry source in the current codebase.
 
 ### RTAB-Map
 
-RTAB-Map subscribes to the fused odometry from the EKF and the depth images from the OAK-D Pro. It builds the global 3D map and handles loop closure when it recognises terrain features (boulders, crater edges).
+RTAB-Map SLAM subscribes to fused local odometry and depth/RGB streams. It builds the map and supports loop closure, but does not own `map → odom`.
 
-RTAB-Map owns `map → odom`. When it detects the AprilTag or recognises a previously-seen landmark, it calculates the accumulated drift and shifts the `map → odom` transform to snap the rover back to its true global position.
-
-RTAB-Map has a dedicated "Landmark" input specifically designed for AprilTag-based resets. This would require significant custom C++ work to replicate in cuVSLAM.
+Global correction flows through the global EKF. AprilTag detections are converted into `/tag_pose` by `tag_pose_publisher` and fused by `ekf_filter_node_map`.
 
 Critically, we map obstacles as features. We do not map walls. The boulders and crater edges in the obstacle zone provide the visual landmarks that RTAB-Map uses for loop closure.
 
-### Why both?
-
-If we only used cuVSLAM, we would have great odometry but no easy way to integrate the AprilTag for the "Absolute Zero" fix. If we only used RTAB-Map, the CPU would be so bogged down tracking features that the rover would react to a crater after it had already fallen into it.
-
-By using both, we use the GPU for fast local motion and the CPU for long-term memory and tag-matching.
-
-SLAM is *not* our collision avoidance system. It does not stop us hitting the rock directly in front of us at this instant. That's hazards and costmaps.
+SLAM is *not* our collision avoidance system. Immediate collision avoidance comes from hazard detection and costmaps.
 
 
 
@@ -75,11 +65,11 @@ Depth cameras are our main "what's in front of me" sensor. Perception takes thei
 
 For our purposes, we care about positive obstacles (things sticking up out of the surface, like boulders) and negative obstacles (things missing from the surface, like craters or drop-offs).
 
-The pipeline takes depth clouds from the dual-fixed cameras and applies filtering before costmap integration. To optimise compute and bandwidth, we only enable the relevant camera for the current travel direction: the front camera for `OUTBOUND` travel (navigation and excavation) and the rear camera for `INBOUND` travel (reversing to dump).
+The current pipeline takes depth clouds from the front camera and applies filtering before costmap integration.
 
 The active IR projection from the OAK-D Pro generates artificial texture, improving depth quality on visually uniform sand. First, a voxel grid filter downsamples the point cloud to a manageable density. Then a Statistical Outlier Removal (SOR) filter removes noise points that would otherwise create phantom obstacles.
 
-The filtered points feed into the Nav2 obstacle layer. Marking adds new obstacles to the costmap as they are detected. Clearing uses raytracing to remove obstacles that are no longer present, which is important as the rover moves and the scene changes. The inflation layer then expands obstacles by a tuned radius of 0.35 metres (robot radius plus buffer) with aggressive cost decay to ensure we do not hug rocks too closely.
+The filtered hazard points are published on `/hazards/front` and fed into Nav2 obstacle marking. Clearing uses raytracing from the full front depth cloud (`/camera_front/points`).
 
 This output is deliberately local and reactive: it should be good at "what's unsafe in front of me right now", not at producing a beautiful long-term terrain model.
 
@@ -93,11 +83,11 @@ Our approach is to begin with regular depth for obstacle detection. If the stand
 
 ## AprilTag detection (absolute ground truth)
 
-We use artificial landmarks at important locations. Per the rulebook, they are only allowed at the start zone on a designated area/mounting point. The AprilTag provides our absolute "ground truth" reset, correcting any drift that has accumulated.
+We use artificial landmarks at important locations. Per the rulebook, they are only allowed at the start zone on a designated area/mounting point. The AprilTag provides an absolute anchor to correct accumulated drift.
 
 We use the `apriltag_ros` node for detection. To save compute, detection is only active when the rover is in the Start Zone or Deposition Zone. There is no point running the detector when the tag is not visible.
 
-When a tag is detected, `apriltag_ros` produces a `pose_with_covariance` which feeds into RTAB-Map's landmark input. RTAB-Map then shifts the `map → odom` transform to snap the rover back to its true global position.
+When a tag is detected, `apriltag_ros` provides detection TF and `tag_pose_publisher` converts this into `PoseWithCovarianceStamped` on `/tag_pose`. The global EKF consumes `/tag_pose` and updates `map → odom` accordingly.
 
 
 ## Costmap inputs (what Nav2 actually drives on)
@@ -106,20 +96,18 @@ Nav2 does not plan directly from raw depth or SLAM internals. It plans using cos
 
 Perception provides the observation sources those costmaps are built from:
 
-- 2D LiDAR gives fast, near-field obstacle detections in a single plane.
 - Depth-derived hazards give terrain-aware obstacles (boulders and crater/drop-off areas) around the rover.
 - SLAM's map can be used as global context in the global costmap for long-range planning, if we choose to feed it in.
 
 Roughly:
 
 - The global costmap gets the big-picture structure (from SLAM's map and any static information we decide to add).
-- The local costmap gets the current hazards around the rover (from LiDAR and depth).
+- The local costmap gets the current hazards around the rover (from depth).
 
 Critically: costmaps can (and should) work even if SLAM is disabled or unreliable on a given run.
 
 
 ## Further reading
 
-- Isaac ROS Visual SLAM documentation: https://nvidia-isaac-ros.github.io/repositories_and_packages/isaac_ros_visual_slam/index.html
 - RTAB-Map ROS 2 package: https://github.com/introlab/rtabmap_ros
 - Luxonis OAK-D Pro datasheet: https://docs.luxonis.com/projects/hardware/en/latest/pages/DM9098pro/

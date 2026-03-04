@@ -1,6 +1,13 @@
 ## Theory
-The EKF is being used in our project as a kind of _probabilistic, trajectory-correcting algorithm_ to smooth out the errors and uncertainities accumulated in the IMU data. These errors when integrated over time means our rover would veer off course and only raw sensor data being fed into controls without any feedback loop. 
-The EKF is a subgroup of Bayesian Filters which are used for 'pose estimation' and their simple principle relies on having a _'predictive state'_ and a _'corrective state'_. Initially, it assigns every cell in a grid occupancy map the same probability and moves in the world to get a 'reading'. This new data allows it to assign new probabilities to each 'cell'. It repeats this process for improved predictions. In our case, the Apriltag detection will allow us to find 'the correct path' in an otherwise uncharted territory hence stopping the corrective loop of the algorithm. (theoretically, until Apriltags are implemented) 
+The EKF is used in our project as a probabilistic state estimator to smooth sensor noise and limit drift. Without filtering, IMU and odometry errors accumulate over time and local motion quality degrades.
+
+In simple terms, the filter cycles between:
+- a **prediction** step from motion inputs, and
+- a **correction** step from measurements.
+
+In the current rover stack, we run two EKFs:
+- local EKF for `odom -> base_footprint` (continuous local motion),
+- global EKF for `map -> odom` (global correction from AprilTag-derived `/tag_pose`).
 
 ## The Mathematics of the Algorithm 
 This algorithm falls under **'control theory'** for accurate state estimation and is a non-linear optimisation model. 
@@ -21,7 +28,7 @@ The Jacobian matrix provides a local linearity of a function at a point through 
 
 ## Pseudocode 
 ## Flowchart for Sensor Fusion 
-The following is a flowchart representation of the sensor data supplied from the RGB-D camera and IMU and the 'state correction' and 'state prediction' subsystems of the EKF filter. 
+The following is a flowchart representation of sensor inputs (wheel odometry, IMU, visual odometry, and AprilTag-derived pose) and the state prediction/correction cycle.
 
 
 

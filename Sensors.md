@@ -23,13 +23,11 @@ That changes what "good sensors" looks like. In a normal indoor lab you can do w
 
 ## ROS basics
 
-A **node** is a running program (e.g., "read IMU", "publish LiDAR scan", "turn encoder ticks into odometry").
+A **node** is a running program (e.g., "read IMU", "publish depth points", "turn encoder ticks into odometry").
 
 A **topic** is a named stream of data that nodes publish to and subscribe from.
 
-A **message** is one packet on that stream, and a **message type** is the data shape (the fields inside it). For example, a 2D LiDAR scan is commonly `sensor_msgs/msg/LaserScan`, which includes `ranges[]` and (optionally) `intensities[]`.
-
-When we say "publish `/scan`", we really mean "publish `sensor_msgs/msg/LaserScan` messages on a topic called `/scan` at some rate" (in Hz). `sensor_msgs/msg/LaserScan` is just the standard container for those scan arrays.
+A **message** is one packet on that stream, and a **message type** is the data shape (the fields inside it). For example, depth point clouds use `sensor_msgs/msg/PointCloud2`.
 
 ## Frames: `base_link`, `odom`, `map`
 
@@ -39,7 +37,7 @@ The key one for us is `base_link`. In REP-105, `base_link` is the coordinate fra
 
 REP-105 also describes `odom` and `map`, and why both exist. In short: `odom` is smooth and continuous but can drift (good for local motion), while `map` should not drift much but may jump when localisation corrects the estimate (good for long-term reference). The standard arrangement is `map → odom → base_link`, because in ROS's tf tree each frame can only have one parent. This ensures that when you ask for the position of something in a given frame, the answer is always unique and unambiguous.
 
-SLAM owns `map → odom` (global corrections), and `robot_localization` owns `odom → base_link` (smooth local motion).
+In the current stack, the global EKF owns `map → odom`, and the local EKF owns `odom → base_footprint`.
 
 ## Our sensors and what they publish
 
@@ -59,18 +57,9 @@ Wheel odometry is treated as low-trust in sand. Covariances must reflect slip. T
 If you want the short version: wheel odometry is locally smooth but drifts, IMU helps stabilise orientation and short-term motion, and `robot_localization` is the standard way to fuse them.
 
 
-### 2D LiDAR (LD06?)
-
-A 2D LiDAR scan in ROS is typically `sensor_msgs/msg/LaserScan`. It is a single flat slice through the world at the LiDAR's mounting height, which means mounting height is a design decision: it decides what obstacles the LiDAR can physically intersect and therefore detect.
-
-A 2D slice is useful, but it is not a complete defence against crater-like negative obstacles. You can only detect what the beam intersects, and a hole in the ground is very good at not being there. This is why we treat depth sensing as a core requirement for terrain hazards, not a nice optional extra.
-
-We use the 2D LiDAR strictly as a "Safety Curtain". It feeds a high-priority costmap layer to trigger emergency stops if an object enters the near-field perimeter (less than 0.5 metres). It is not the centrepiece of localisation, but it is very good at answering "is there definitely something right there" when depth cameras are in their least helpful range.
-
-
 ### Depth cameras (terrain sensing)
 
-We want depth primarily because we care about terrain: boulders (positive obstacles) and craters (negative obstacles). A 2D LiDAR slice can't be your only line of defence there, because it doesn't describe 3D shape. It describes one horizontal cross-section.
+We want depth primarily because we care about terrain: boulders (positive obstacles) and craters (negative obstacles).
 
 Depth cameras usually produce depth images and/or point clouds. In practice, point clouds are often the most directly useful output for navigation-style pipelines because they represent 3D structure in a single stream.
 
@@ -88,17 +77,17 @@ Active projection isn't magic and it has its own failure modes (strong sunlight,
 
 #### Cameras considered (decision record)
 
-**Luxonis OAK-D Pro** is the finalised choice for the perception stack. We are most likely to obtain two units to enable a front and rear configuration. It features an IP66 dust-tight enclosure and utilizes an **active IR dot projector** to generate texture on featureless regolith, ensuring robust VSLAM performance. The **Fixed-Focus (FF)** variant was selected to withstand the high-frequency vibrations of the chassis. Its onboard VPU (RVC2) allows depth processing and spatial AI to be offloaded from the main Jetson compute, optimising system resources.
+**Luxonis OAK-D Pro** is the finalised choice for the perception stack. The active code path currently uses the front camera topics.
 
 **Orbbec Gemini 435Le** was a primary candidate. It features a 100mm baseline and active IR stereo. While robust, the Luxonis ecosystem was preferred for its integrated spatial AI capabilities and sponsorship availability.
 
 **Intel RealSense (D455)** was our secondary/backup option. It has a 95mm baseline and global shutter sensors. While the software support is excellent, it lacks a native IP rating and the industrial connectivity of the other variants.
 
-**Unitree L1 LiDAR** was considered for 360° situational awareness. While its "4D" naming is marketing for intensity data, its 360° x 90° FOV makes it an ideal safety bumper, though we do not currently have plans to integrate it.
+**Unitree L1 LiDAR** was considered for 360° situational awareness. It is not in the active stack.
 
 #### Camera mounting and rotation
 
-Early in the design phase, a **180° rotating mast** with a slip-ring was considered to assist with reversing and to also get a lock on the global anchor (AprilTag) using only one depth camera. However, due to developments with sponsorship, we are using a **dual-fixed camera arrangement** (front and rear). We now dont have to worry about the mechanical complexity and vibration of a mast. The front camera handles forward navigation and excavation, while the rear camera enables safe reversing during the "shuttle" return trip.
+Early in the design phase, both a rotating mast and dual-fixed camera concepts were discussed. The active software path currently uses front camera streams.
 
 
 ### Hardware integration
@@ -136,7 +125,7 @@ One important practical detail: publisher and subscriber QoS can be incompatible
 The intended principle is:
 
 - IMU and wheel odometry should be fast enough to capture motion smoothly for fusion.
-- LiDAR and depth should be fast enough that obstacles don't jump between updates, but not so fast that we overload compute/network.
+- Depth should be fast enough that obstacles don't jump between updates, but not so fast that we overload compute/network.
 - If we can't keep up, we would rather drop samples than queue them and act on stale data. This is exactly what sensor-style QoS is designed around.
 
 
@@ -144,14 +133,15 @@ The intended principle is:
 
 The topic names here are placeholders we can standardise later, but the shape is what matters: publish standard message types, include frames, and keep rates/QoS sensible.
 
-| Sensor/output          | Node (example)     | Topic (example)                | Message type                 | Rate (Hz) | QoS (starting point)            |
+| Sensor/output          | Node (example)     | Topic (current path)           | Message type                 | Rate (Hz) | QoS (starting point)            |
 |-----------------------|--------------------|--------------------------------|------------------------------|----------:|---------------------------------|
-| IMU                   | `imu_driver`       | `/imu/data`                    | `sensor_msgs/Imu`            |   100–200 | SensorDataQoS (best effort)     |
-| Encoders → wheel odom | `wheel_odometry`   | `/wheel/odom`                  | `nav_msgs/Odometry`          |    30–100 | SensorDataQoS (best effort)     |
-| 2D LiDAR scan         | `ld06_driver`      | `/scan`                        | `sensor_msgs/LaserScan`      |      ~10  | SensorDataQoS (best effort)     |
-| Front depth           | camera driver      | `/camera_front/depth/points`   | `sensor_msgs/PointCloud2`    |    15–30  | SensorDataQoS (best effort)     |
-| Rear depth            | camera driver      | `/camera_rear/depth/points`    | `sensor_msgs/PointCloud2`    |    15–30  | SensorDataQoS (best effort)     |
-| Health sensors        | TBD                | TBD                            | `sensor_msgs/BatteryState` or custom | TBD | TBD |
+| IMU                   | `imu_driver`       | `/imu/data_raw`                | `sensor_msgs/Imu`            |   100–200 | SensorDataQoS (best effort)     |
+| Encoders → wheel odom | `wheel_odometry`   | `/odom`                        | `nav_msgs/Odometry`          |    20–100 | SensorDataQoS (best effort)     |
+| Front RGB             | camera driver      | `/camera_front/image`          | `sensor_msgs/Image`          |     10–30 | SensorDataQoS (best effort)     |
+| Front depth image     | camera driver      | `/camera_front/depth_image`    | `sensor_msgs/Image`          |     10–30 | SensorDataQoS (best effort)     |
+| Front camera info     | camera driver      | `/camera_front/camera_info`    | `sensor_msgs/CameraInfo`     |     10–30 | SensorDataQoS (best effort)     |
+| Front depth points    | camera driver      | `/camera_front/points`         | `sensor_msgs/PointCloud2`    |      5–15 | SensorDataQoS (best effort)     |
+| Hazard cloud          | `hazard_detection` | `/hazards/front`               | `sensor_msgs/PointCloud2`    |      5–10 | SensorDataQoS (best effort)     |
 
 
 ## Further reading

@@ -1,54 +1,69 @@
 # Software Architecture
+
 ```mermaid
 flowchart LR
     subgraph Sensors["SENSORS"]
         IMU[IMU]
         Encoders[Encoders]
-        Depth_Cams[Luxonis OAK-D Pro x2]
-        Lidar_2D[LiDAR 2D]
+        DepthFront[Front RGB-D camera]
     end
 
     subgraph Localisation["LOCALISATION"]
-        EKF[EKF Fusion]
+        RTABOdom[RTAB-Map RGB-D odometry]
+        EKFLocal[EKF local odom→base_footprint]
+        AprilTag[apriltag_ros]
+        TagPose[Tag pose publisher]
+        EKFGlobal[EKF global map→odom]
+        RTABMap[RTAB-Map map builder]
     end
 
     subgraph Perception["PERCEPTION"]
-        SLAM[SLAM]
-        Obstacles[Obstacle Detect]
-        AprilTags[AprilTag]
+        Hazards[Hazard detection]
     end
 
     subgraph Planning["PLANNING"]
-        Costmaps[Costmaps]
-        Nav2[Nav2]
+        Costmaps[Nav2 costmaps]
+        Nav2[Nav2 planner/controller]
     end
 
     subgraph Control["CONTROL"]
-        Drive[Drive Ctrl]
+        Drive[Drive control]
+        MissionActions[Excavate and deposit actions]
     end
 
-    IMU -->|IMU data| EKF
-    Encoders -->|wheel odom| EKF
+    Encoders -->|/odom| EKFLocal
+    IMU -->|/imu/data_raw| EKFLocal
+    RTABOdom -->|/visual_odometry| EKFLocal
 
-    Depth_Cams -->|depth| SLAM
-    Depth_Cams -->|depth| Obstacles
-    Depth_Cams -->|RGB| AprilTags
-    Lidar_2D -->|scan| Obstacles
+    Encoders -->|/odom| EKFGlobal
+    IMU -->|/imu/data_raw| EKFGlobal
+    RTABOdom -->|/visual_odometry| EKFGlobal
+    TagPose -->|/tag_pose| EKFGlobal
 
-    EKF -->|filtered odom| SLAM
-    EKF -->|filtered odom| Nav2
+    DepthFront -->|/camera_front/image + camera_info| AprilTag
+    AprilTag -->|tag detection TF| TagPose
 
-    Obstacles -->|obstacle cloud| Costmaps
-    Lidar_2D -->|scan| Costmaps
-    SLAM -.->|map optional| Costmaps
+    DepthFront -->|/camera_front/image + /camera_front/depth_image| RTABOdom
+    DepthFront -->|/camera_front/image + /camera_front/depth_image| RTABMap
+    EKFLocal -->|/odometry/filtered| RTABMap
 
-    Costmaps -->|costmaps| Nav2
+    DepthFront -->|/camera_front/points| Hazards
+    Hazards -->|/hazards/front| Costmaps
+    DepthFront -->|/camera_front/points (clearing)| Costmaps
 
-    Nav2 -->|cmd_vel| Drive
-
-    AprilTags -.->|align optional| Nav2
+    EKFLocal -->|odom frame motion| Nav2
+    EKFGlobal -->|map→odom correction| Nav2
+    Costmaps -->|obstacle data| Nav2
+    Nav2 -->|/cmd_vel| Drive
 ```
 
+## Current status (`main`)
+
+- Dual EKF is active.
+- Global correction comes through AprilTag-derived `/tag_pose` into the global EKF.
+- RTAB-Map is used for map building and does not publish `map -> odom` TF.
+- Navigation costmaps use depth hazards and depth-cloud clearing.
+- LiDAR is not part of the active navigation stack.
 
 ## Core pages
 

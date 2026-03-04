@@ -25,7 +25,7 @@ Planning owns:
 
 It assumes:
 
-- Localisation is publishing a smooth `odom → base_link`.
+- Localisation is publishing a smooth `odom → base_footprint`.
 - Perception is feeding Nav2 with obstacle and hazard observations for costmaps.
 - `map → odom` may exist (from SLAM or anchoring), but planning must still function if it is absent or unreliable.
 
@@ -36,8 +36,8 @@ Nav2 does not plan directly from raw depth or SLAM internals. It plans using cos
 
 For us, the costmaps are built primarily from live observations:
 
-- 2D LiDAR: fast obstacle marking in a single plane.
-- Depth-derived hazards: terrain-aware marking (boulders and crater/drop-off areas).
+- Hazard point cloud (`/hazards/front`): terrain-aware obstacle marking.
+- Front depth cloud (`/camera_front/points`): raytrace clearing of stale obstacles.
 
 SLAM's occupancy grid can be fed into the global costmap as extra context, but it is not required for basic navigation. A pretty global map is nice; not hitting rocks is nicer.
 
@@ -46,7 +46,7 @@ SLAM's occupancy grid can be fed into the global costmap as extra context, but i
 
 Nav2 takes in:
 
-- The TF tree (`map`, `odom`, `base_link`).
+- The TF tree (`map`, `odom`, `base_footprint`, `base_link`).
 - A global costmap (big-picture view).
 - A local costmap (nearby hazards).
 - Robot footprint and motion limits, which are used to avoid obstacles and stay within the robot's physical constraints.

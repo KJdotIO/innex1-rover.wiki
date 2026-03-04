@@ -12,28 +12,28 @@ The sensors layer publishes raw (or minimally processed) data from hardware. In 
 |-----------------|---------------------|-------|----------|------|-------|-----|----------|
 | `imu_driver` | IMU plugin | `/imu/data_raw` | `sensor_msgs/msg/Imu` | 100 Hz | `imu_frame` | SensorData | Localisation |
 | `wheel_odometry` | diff_drive plugin | `/odom` | `nav_msgs/msg/Odometry` | 20 Hz | `odom` > `base_footprint` | SensorData | Localisation |
-| `lidar_driver` | gpu_lidar plugin | `/scan` | `sensor_msgs/msg/LaserScan` | 10 Hz | `lidar_link` | SensorData | Perception, Planning |
-| `depth_camera_front` | rgbd_camera plugin | `/camera_front/depth/points` | `sensor_msgs/msg/PointCloud2` | 15 Hz | `camera_front_optical_frame` | SensorData | Perception |
-| `depth_camera_front` | rgbd_camera plugin | `/camera_front/image_raw` | `sensor_msgs/msg/Image` | 15 Hz | `camera_front_optical_frame` | SensorData | Perception |
-| `depth_camera_front` | rgbd_camera plugin | `/camera_front/camera_info` | `sensor_msgs/msg/CameraInfo` | 15 Hz | `camera_front_optical_frame` | SensorData | Perception |
-| `depth_camera_rear` | rgbd_camera plugin | `/camera_rear/depth/points` | `sensor_msgs/msg/PointCloud2` | 15 Hz | `camera_rear_optical_frame` | SensorData | Perception |
+| `depth_camera_front` | rgbd_camera plugin | `/camera_front/points` | `sensor_msgs/msg/PointCloud2` | 5–15 Hz | `camera_front_optical_frame` | SensorData | Perception, Planning |
+| `depth_camera_front` | rgbd_camera plugin | `/camera_front/image` | `sensor_msgs/msg/Image` | 10–30 Hz | `camera_front_optical_frame` | SensorData | Perception, Localisation |
+| `depth_camera_front` | rgbd_camera plugin | `/camera_front/depth_image` | `sensor_msgs/msg/Image` | 10–30 Hz | `camera_front_optical_frame` | SensorData | Perception, Localisation |
+| `depth_camera_front` | rgbd_camera plugin | `/camera_front/camera_info` | `sensor_msgs/msg/CameraInfo` | 10–30 Hz | `camera_front_optical_frame` | SensorData | Perception, Localisation |
 
 ---
 
 ## 2. Localisation Layer
 
-Localisation fuses sensor data into a single, smooth pose estimate. It owns the `odom` to `base_link` transform.
+Localisation fuses sensor data into two EKF outputs.
 
 | Node | Subscribes | Publishes | Msg Type | Rate | Frame | QoS | Consumer |
 |------|------------|-----------|----------|------|-------|-----|----------|
-| `ekf_node` | `/imu/data_raw` | - | `sensor_msgs/msg/Imu` | - | - | - | - |
-| `ekf_node` | `/odom` | - | `nav_msgs/msg/Odometry` | - | - | - | - |
-| `ekf_node` | - | `/odometry/filtered` | `nav_msgs/msg/Odometry` | 50 Hz | `odom` > `base_link` | Reliable | Nav2, SLAM |
-| `ekf_node` | - | TF: `odom` > `base_link` | `tf2_msgs/msg/TFMessage` | 50 Hz | - | Reliable | Everyone |
+| `ekf_filter_node_odom` | `/imu/data_raw`, `/odom`, `/visual_odometry` | `/odometry/filtered` | `nav_msgs/msg/Odometry` | 50 Hz | `odom` > `base_footprint` | Reliable | Nav2, SLAM |
+| `ekf_filter_node_odom` | - | TF: `odom` > `base_footprint` | `tf2_msgs/msg/TFMessage` | 50 Hz | - | Reliable | Everyone |
+| `ekf_filter_node_map` | `/imu/data_raw`, `/odom`, `/visual_odometry`, `/tag_pose` | `/odometry/global` | `nav_msgs/msg/Odometry` | 50 Hz | `map` > `odom` | Reliable | Nav2 |
+| `ekf_filter_node_map` | - | TF: `map` > `odom` | `tf2_msgs/msg/TFMessage` | 50 Hz | - | Reliable | Everyone |
 
-**What the EKF trusts:**
-- From IMU: orientation (roll, pitch, yaw), angular velocity, linear acceleration
-- From wheel odom: linear velocity only (not position, it drifts)
+**Global correction path:**
+- `apriltag_ros` publishes detection TF.
+- `tag_pose_publisher` emits `/tag_pose` (`geometry_msgs/msg/PoseWithCovarianceStamped`).
+- `ekf_filter_node_map` fuses `/tag_pose`.
 
 ---
 
@@ -41,34 +41,27 @@ Localisation fuses sensor data into a single, smooth pose estimate. It owns the 
 
 Perception turns sensor data into semantic information: "here are obstacles", "here is the AprilTag", "here is my position on the map".
 
-### 3a. RTAB-Map (SLAM)
+### 3a. RTAB-Map Odometry + SLAM
 
 | Node | Subscribes | Publishes | Msg Type | Rate | Frame | Consumer |
 |------|------------|-----------|----------|------|-------|----------|
-| `rtabmap` | `/camera_front/image_raw` | - | `sensor_msgs/msg/Image` | - | - | - |
-| `rtabmap` | `/camera_front/depth/image_raw` | - | `sensor_msgs/msg/Image` | - | - | - |
-| `rtabmap` | `/camera_front/camera_info` | - | `sensor_msgs/msg/CameraInfo` | - | - | - |
-| `rtabmap` | `/odometry/filtered` | - | `nav_msgs/msg/Odometry` | - | - | - |
-| `rtabmap` | - | `/map` | `nav_msgs/msg/OccupancyGrid` | On change | `map` | Nav2 |
-| `rtabmap` | - | TF: `map` > `odom` | `tf2_msgs/msg/TFMessage` | On loop closure | - | Nav2 |
+| `rgbd_odometry` | `/camera_front/image`, `/camera_front/depth_image`, `/camera_front/camera_info` | `/visual_odometry` | `nav_msgs/msg/Odometry` | High | `odom` | EKF |
+| `rtabmap` | `/camera_front/image`, `/camera_front/depth_image`, `/camera_front/camera_info`, `/odometry/filtered` | `/map` | `nav_msgs/msg/OccupancyGrid` | On change | `map` | Nav2 |
+| `rtabmap` | - | TF: disabled | - | - | - | - |
 
 ### 3b. Hazard Detection
 
 | Node | Subscribes | Publishes | Msg Type | Rate | Frame | Consumer |
 |------|------------|-----------|----------|------|-------|----------|
-| `hazard_detection` | `/camera_front/depth/points` | - | `sensor_msgs/msg/PointCloud2` | - | - | - |
-| `hazard_detection` | `/camera_rear/depth/points` | - | `sensor_msgs/msg/PointCloud2` | - | - | - |
-| `hazard_detection` | - | `/hazards/front` | `sensor_msgs/msg/PointCloud2` | 10 Hz | `base_link` | Nav2 costmap |
-| `hazard_detection` | - | `/hazards/rear` | `sensor_msgs/msg/PointCloud2` | 10 Hz | `base_link` | Nav2 costmap |
+| `hazard_detection` | `/camera_front/points` | - | `sensor_msgs/msg/PointCloud2` | - | - | - |
+| `hazard_detection` | - | `/hazards/front` | `sensor_msgs/msg/PointCloud2` | 5–10 Hz | `camera_front_optical_frame` | Nav2 costmap |
 
 ### 3c. AprilTag Detection
 
 | Node | Subscribes | Publishes | Msg Type | Rate | Frame | Consumer |
 |------|------------|-----------|----------|------|-------|----------|
-| `apriltag_node` | `/camera_front/image_raw` | - | `sensor_msgs/msg/Image` | - | - | - |
-| `apriltag_node` | `/camera_front/camera_info` | - | `sensor_msgs/msg/CameraInfo` | - | - | - |
-| `apriltag_node` | - | `/apriltag/detections` | `apriltag_msgs/msg/AprilTagDetectionArray` | When visible | `camera_front_optical_frame` | State machine |
-| `apriltag_node` | - | `/apriltag/pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | When visible | `map` | Global correction |
+| `apriltag_node` | `/camera_front/image`, `/camera_front/camera_info` | detection TF | `tf2_msgs/msg/TFMessage` | When visible | `camera_front_optical_frame` | `tag_pose_publisher` |
+| `tag_pose_publisher` | TF lookups | `/tag_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | Up to 10 Hz | `map` | `ekf_filter_node_map` |
 
 ---
 
@@ -78,9 +71,8 @@ Planning turns goals into paths and paths into velocity commands.
 
 | Node | Subscribes | Publishes | Msg Type | Rate | Frame | Consumer |
 |------|------------|-----------|----------|------|-------|----------|
-| `costmap_2d` (local) | `/scan` | - | `sensor_msgs/msg/LaserScan` | - | - | - |
+| `costmap_2d` (local) | `/camera_front/points` | - | `sensor_msgs/msg/PointCloud2` | - | - | - |
 | `costmap_2d` (local) | `/hazards/front` | - | `sensor_msgs/msg/PointCloud2` | - | - | - |
-| `costmap_2d` (local) | `/hazards/rear` | - | `sensor_msgs/msg/PointCloud2` | - | - | - |
 | `costmap_2d` (local) | - | `/local_costmap/costmap` | `nav_msgs/msg/OccupancyGrid` | 5 Hz | `odom` | Debug |
 | `costmap_2d` (global) | `/map` | - | `nav_msgs/msg/OccupancyGrid` | - | - | - |
 | `costmap_2d` (global) | - | `/global_costmap/costmap` | `nav_msgs/msg/OccupancyGrid` | 1 Hz | `map` | Debug |
@@ -113,17 +105,14 @@ map
       └── base_footprint
            └── base_link
                 ├── imu_frame
-                ├── lidar_link
-                ├── camera_front_link
-                │    └── camera_front_optical_frame
-                ├── camera_rear_link
-                │    └── camera_rear_optical_frame
-                └── wheel frames
+                 ├── camera_front_link
+                 │   └── camera_front_optical_frame
+                 └── wheel frames
 ```
 
 | Transform | Published By | Type |
 |-----------|--------------|------|
-| `map` > `odom` | RTAB-Map | Dynamic (SLAM correction) |
+| `map` > `odom` | Global EKF (`ekf_filter_node_map`) | Dynamic (global correction) |
 | `odom` > `base_footprint` | EKF (`robot_localization`) | Dynamic (odometry) |
 | `base_footprint` > `base_link` | `robot_state_publisher` | Static |
 | `base_link` > sensor frames | `robot_state_publisher` | Static |
@@ -136,6 +125,16 @@ map
 |-----------|-------------------|-----------------|-------|
 | IMU | Gazebo IMU plugin | Physical IMU driver | `/imu/data_raw` |
 | Wheel Odom | Gazebo diff_drive plugin | Encoder node | `/odom` |
-| LiDAR | Gazebo gpu_lidar plugin | LD06 driver | `/scan` |
-| Depth Cameras | Gazebo rgbd_camera plugin | RealSense/OAK-D driver | `/camera_front/*`, `/camera_rear/*` |
+| Depth camera | Gazebo rgbd_camera plugin | OAK-D driver | `/camera_front/*` |
 | Motor Control | Gazebo diff_drive | `drive_controller` node | `/cmd_vel` |
+
+---
+
+## 6. Mission action contracts (current stubs)
+
+| Action Name | Type | Server Node | Purpose |
+|-------------|------|-------------|---------|
+| `/mission/excavate` | `lunabot_interfaces/action/Excavate` | `material_action_server` | Excavation phase contract |
+| `/mission/deposit` | `lunabot_interfaces/action/Deposit` | `material_action_server` | Deposition phase contract |
+
+Mission-state topics are still deferred until state manager wiring lands in `main`.

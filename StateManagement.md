@@ -30,6 +30,10 @@ State management does **not**:
 - Plan paths (Nav2 does).
 - Convert motion commands into motor commands (Control does).
 
+Current implementation note:
+- Full state manager orchestration is still pending in `main`.
+- Excavation/deposition action contracts already exist (`/mission/excavate`, `/mission/deposit`) with stub servers in `lunabot_control`.
+
 
 ## Architecture
 
@@ -84,7 +88,7 @@ Also: once the competition timer has started, the robot has 5 minutes to move. I
 
 `LOCALISE_START` should have a very clear "exit condition" that is measurable, not vibes:
 
-- TF is valid (`odom → base_link` is being published, and optionally `map → odom` if we're using it).
+- TF is valid (`odom → base_footprint` is being published, and optionally `map → odom` if we're using it).
 - Localisation covariance is below a defined threshold.
 - (Optional) Start-zone fiducial/beacon alignment succeeded at least once.
 
@@ -155,6 +159,8 @@ Proposed mission telemetry (minimum):
 - `/mission/time_remaining_s` (time remaining in seconds)
 - `/mission/cycle_count` (number of cycles completed)
 - `/mission/last_failure_reason` (nav failed, excavate timeout, etc.)
+
+These mission-state topics are currently listed as deferred in CI contracts until state manager wiring lands in `main`.
 
 
 ## State diagram

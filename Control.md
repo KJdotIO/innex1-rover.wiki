@@ -1,8 +1,6 @@
 ## Control
 
-Control is the layer that turns `cmd_vel` into actual wheel behaviour. It doesn’t know about maps or tags. It just sees "drive forward at 0.3 m/s, rotate at 0.2 rad/s" and makes the hardware do that within its limits.
-
-On this rover, Control is essentially "drive controller + hardware interface" for a four-wheel steer/drive system.
+Control is the layer that turns `cmd_vel` into actual wheel behaviour and executes mechanism actions such as excavation/deposition contracts.
 
 
 ## What Control does
@@ -12,6 +10,7 @@ Control owns:
 - Converting `cmd_vel` (linear and angular velocity in `base_link`) into per-wheel commands (steering angles and wheel speeds).
 - Enforcing velocity and acceleration limits at the actuator level.
 - Exposing any low-level feedback we care about (wheel speeds, faults, etc.).
+- Hosting excavation/deposition action servers (`/mission/excavate`, `/mission/deposit`) as mechanism stubs.
 
 It assumes:
 
@@ -30,4 +29,5 @@ In simple terms:
 - A hardware interface takes those commands and drives the motors.
 - Wheel feedback (e.g. `JointState` or a custom message) is published so the odometry node can update wheel odom, closing the loop back into localisation.
 
+The current `lunabot_control` package includes material action stubs and a simple client sequence for bench and CI testing. Drive control remains provided by the base rover stack/simulation plugins.
 
