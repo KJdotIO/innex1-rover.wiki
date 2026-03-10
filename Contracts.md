@@ -1,6 +1,13 @@
-# Interface Contracts
+# Interface contracts
 
-This document defines the interface contracts between each layer of the software stack. These are the agreements that allow teams to work independently. If you produce what's specified here, the next layer can consume it without coordination meetings.
+This page is the interface truth table for the current stack.
+
+If there is ever a mismatch between implementation and expectation, this page should tell you exactly where the contract was broken: topic, message type, frame, rate, or QoS.
+
+How to use this page:
+- If you are implementing a producer node, treat the relevant rows as required outputs.
+- If you are implementing a consumer node, treat the relevant rows as required inputs.
+- If you intentionally change an interface, update this page and the CI contract JSON in the same PR.
 
 ---
 

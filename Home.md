@@ -1,7 +1,11 @@
-# University of Leicester — Lunabotics 2026 Documentation Hub
+# University of Leicester Lunabotics 2026 documentation hub
 
-Welcome to the University of Leicester’s documentation hub for the 2026 Lunabotics project.
+Welcome. This wiki explains what we are building, why we chose this architecture, and how the stack behaves when you actually run it.
 
----
+If you are new, read [System-at-a-glance](System-at-a-glance) first, then [SoftwareArchitecture](SoftwareArchitecture), then [AutonomousNavigationStrategy](AutonomousNavigationStrategy), and then [Contracts](Contracts). That order gives you the shortest path from big-picture intent to concrete interface truth.
 
-Start with [[SoftwareArchitecture]] for an overview of how the stack fits together.
+After that, go subsystem by subsystem through [Sensors](Sensors), [Perception](Perception), [Localisation](Localisation), [Planning](Planning), [Control](Control), and [StateManagement](StateManagement).
+
+For practical run and debug work, use [Operations](Operations). For onboarding context, read [Autonomy-cycle-walkthrough](Autonomy-cycle-walkthrough) and [Design-decisions](Design-decisions).
+
+If any page feels vague, update it straight away. The wiki should be clear enough for new joiners and precise enough to implement from.

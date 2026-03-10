@@ -1,7 +1,8 @@
-## Autonomous Navigation Strategy
-The rulebook makes it quite clear that wall-based localisation is not allowed. However, it does not forbid using terrain features such as boulders, crater edges, and berm geometry as landmarks. This distinction is crucial to our approach.
+## Autonomous navigation strategy
 
-To achieve the 600-point Full Autonomy requirement (two or more complete cycles), we cannot rely solely on odometry, which drifts significantly on loose regolith. Our strategy therefore operates on three levels:
+The rulebook is strict about walls: we cannot use them for localisation, mapping, autonomous navigation, or collision avoidance. That forces a terrain-first strategy.
+
+To achieve full-cycle autonomy, we cannot rely on wheel odometry alone because regolith slip introduces drift quickly. Our strategy therefore runs at three layers:
 
 1. **AprilTag** provides the global anchor, serving as the "Absolute Zero" reference.
 2. **Global EKF** applies global correction from AprilTag-derived `/tag_pose` and owns `map -> odom`.
@@ -72,3 +73,14 @@ Reverse-path strategy remains a design objective, but rear-camera integration is
 ### Validation Metrics
 
 We do not graduate from prototype to competition ready until we prove three things. First, drift baseline: less than 5% error over 10 metres on sand using the EKF only. Second, loop closure: successful RTAB-Map relocalisation using only rock obstacles with the AprilTag covered. Third, reverse safety: ten out of ten successful reverse traverses through the obstacle field without collision.
+
+### References and rationale sources
+
+- UK Lunabotics rule constraints (local file): `/Users/dot/lunabotics-stuff/UKLunabotics_RuleBook_v0.3_20_10_2025.pdf`
+- Nav2 docs: https://docs.nav2.org/
+- `robot_localization` package overview: https://index.ros.org/p/robot_localization/
+- `robot_localization` GPS integration guide: https://docs.ros.org/en/noetic/api/robot_localization/html/integrating_gps.html
+- RTAB-Map ROS docs: http://wiki.ros.org/rtabmap_ros
+- ROS frame conventions (REP-105): https://www.ros.org/reps/rep-0105.html
+
+If you want the explicit architectural trade-offs behind this strategy, see [Design-decisions](Design-decisions).

@@ -1,8 +1,10 @@
 ## State management
 
-Currently, we have a stack that ingests data from sensors and cascades it down to the control layer. It doesn't care whether we are travelling, digging, etc. We need a state management layer that decides what we're doing next and when to stop doing it.
+State management is the layer that decides what the rover should do next and when it should stop doing it. Without this layer, we can run individual skills, but we cannot run a robust full-cycle autonomous mission.
 
-This is what lets us run autonomy as either individual skills (Travel / Excavation / Deposition) or a bridged full-cycle autonomous mission.
+This page currently documents the target mission logic and the transition from a classic FSM mindset to a Behaviour Tree-first orchestration model.
+
+If you want the short argument for why we made this shift, read DD-004 in [Design-decisions](Design-decisions) first, then come back here for the operational detail.
 
 
 ## Competition constraints (why this layer exists)
@@ -35,15 +37,25 @@ Current implementation note:
 - Excavation/deposition action contracts already exist (`/mission/excavate`, `/mission/deposit`) with stub servers in `lunabot_control`.
 
 
-## Architecture
+## Architecture direction
 
-We will have a single ROS 2 node (`state_manager`) that implements a Finite State Machine (FSM) and acts as an orchestrator.
+The current implementation path is moving to BT-first orchestration, with a very small top-level mission phase model. In practice, this means:
 
-The node should:
-- Read mission timer / run status.
-- Monitor localisation health (covariance thresholds, transform availability).
-- Trigger skills as ROS 2 Actions and wait for results.
-- Publish the current state and reasons for transitions (for debugging and judging).
+- a minimal mission phase publisher for high-level visibility (`PRECHECK`, `AUTONOMY_ACTIVE`, `SAFE_STOP`, `RUN_COMPLETE`), and
+- Behaviour Trees handling detailed sequencing and recovery logic.
+
+Why this direction is preferred:
+
+- recoveries are easier to compose and bound,
+- retries and fallbacks are explicit,
+- navigation orchestration aligns directly with Nav2’s native model,
+- behaviour is easier to inspect and tune than deeply nested FSM transitions.
+
+The orchestration layer should still:
+- read mission timer and run status,
+- monitor localisation readiness,
+- trigger skill actions,
+- publish state and transition reasons for debugging and judging.
 
 
 ## Actions (skills as contracts)

@@ -4,7 +4,8 @@
 
 ---
 
-### Overview
+### Start here
+- [[System-at-a-glance]]
 - [[SoftwareArchitecture]]
 - [[AutonomousNavigationStrategy]]
 
@@ -15,9 +16,11 @@
 - [[Extended Kalman Filtering Algorithm (EKF)]]
 - [[Planning]]
 - [[Control]]
-
-### System
 - [[StateManagement]]
+
+### Operations
+- [[Operations]]
 
 ### Reference
 - [[Contracts]]
+- [[Glossary]]

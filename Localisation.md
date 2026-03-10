@@ -79,5 +79,12 @@ That's why `odom` is "smooth but drifting", and why global corrections (SLAM loo
 ## Further reading
 
 - [Nav2 Guide: Smoothing Odometry](https://docs.nav2.org/setup_guides/odom/setup_robot_localization.html)
-- [REP-105: Coordinate Frames](https://github.com/ros-infrastructure/rep/blob/master/rep-0105.rst)
-- [robot_localization](https://docs.ros.org/en/humble/p/robot_localization/)
+- [REP-105: Coordinate Frames](https://www.ros.org/reps/rep-0105.html)
+- [robot_localization package overview](https://index.ros.org/p/robot_localization/)
+- [Robot Localization Configuration Guide](https://docs.ros.org/en/noetic/api/robot_localization/html/configuring_robot_localization.html)
+- [Robot Localization GPS integration guide (explains dual-filter pattern)](https://docs.ros.org/en/noetic/api/robot_localization/html/integrating_gps.html)
+- [RTAB-Map ROS package overview](http://wiki.ros.org/rtabmap_ros)
+
+## Decision links
+
+If you want the rationale behind the frame split and filter ownership, read [Design-decisions](Design-decisions) (DD-002 and DD-003), then [SoftwareArchitecture](SoftwareArchitecture) for the live data-flow view.
