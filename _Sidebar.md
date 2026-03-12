@@ -24,6 +24,7 @@
 ### Research
 - [[Research]]
 - [[Research-RTAB-Map-VIO-Crash-Drift-and-AprilTag-Detectability]]
+- [[Research-Camera-Only-Odometry-Strategy-RTAB-Map-Stereo-and-Alternative-Backends]]
 
 ### Reference
 - [[Contracts]]

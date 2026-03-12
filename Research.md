@@ -14,3 +14,4 @@ These pages are research notes rather than polished subsystem summaries. Some of
 ## Entries
 
 - [Research-RTAB-Map-VIO-Crash-Drift-and-AprilTag-Detectability](Research-RTAB-Map-VIO-Crash-Drift-and-AprilTag-Detectability)
+- [Research-Camera-Only-Odometry-Strategy-RTAB-Map-Stereo-and-Alternative-Backends](Research-Camera-Only-Odometry-Strategy-RTAB-Map-Stereo-and-Alternative-Backends)
