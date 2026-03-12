@@ -1,0 +1,16 @@
+# Research
+
+This section collects investigations, experiments, log-driven post-mortems, and external research that change how the rover stack is understood or should be built.
+
+The aim is to keep it evidence-led. That means:
+
+- each entry should explain the test context clearly;
+- quantitative data should be preserved alongside interpretation;
+- qualitative judgements should be tied back to logs, measurements, or source material;
+- external references should be linked directly so future readers can audit them.
+
+These pages are research notes rather than polished subsystem summaries. Some of them will be long. That is deliberate. The point is to preserve the trail from observation to conclusion, not to flatten everything into a neat retrospective.
+
+## Entries
+
+- [Research-RTAB-Map-VIO-Crash-Drift-and-AprilTag-Detectability](Research-RTAB-Map-VIO-Crash-Drift-and-AprilTag-Detectability)

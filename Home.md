@@ -8,4 +8,6 @@ After that, go subsystem by subsystem through [Sensors](Sensors), [Perception](P
 
 For practical run and debug work, use [Operations](Operations). For onboarding context, read [Autonomy-cycle-walkthrough](Autonomy-cycle-walkthrough) and [Design-decisions](Design-decisions).
 
+For deeper investigations, post-mortems, and literature-backed technical notes, use [Research](Research).
+
 If any page feels vague, update it straight away. The wiki should be clear enough for new joiners and precise enough to implement from.
