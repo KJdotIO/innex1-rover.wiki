@@ -1,86 +1,141 @@
 ## Autonomous navigation strategy
 
-The rulebook is strict about walls: we cannot use them for localisation, mapping, autonomous navigation, or collision avoidance. That forces a terrain-first strategy.
+This page captures the competition strategy we are actually trying to ship for June 2026, not the one we would design if time, money, and testing access were unlimited.
 
-To achieve full-cycle autonomy, we cannot rely on wheel odometry alone because regolith slip introduces drift quickly. Our strategy therefore runs at three layers:
+The short version is blunt:
 
-1. **AprilTag** provides the global anchor, serving as the "Absolute Zero" reference.
-2. **Global EKF** applies global correction from AprilTag-derived `/tag_pose` and owns `map -> odom`.
-3. **RTAB-Map odometry + local EKF** handle visual odometry and sensor fusion for local smoothness (`odom -> base_footprint`).
+- full autonomy is still a stretch goal
+- stacked partial autonomy is the baseline strategy
+- travel automation is the main prize
+- teleop quality still matters a lot
 
-### SLAM Strategy: Feature-Poor Does Not Mean Featureless
+## Why the strategy changed
 
-The Obstacle Zone is dense with 30-40cm boulders and 50cm craters. To a depth camera, these are massive, unique geometric features that provide excellent landmarks.
+The rulebook rewards autonomy, but it does not reward ambition for its own sake.
 
-The key insight is loop closure. As the rover shuttles back and forth, it passes the same rocks repeatedly. RTAB-Map will recognise these features through visual loop closure, snapping the drifting odometry back to truth. This is particularly valuable in the Excavation Zone, which is the furthest point from the Start Zone. Without SLAM, we would be navigating blind at seven metres from the AprilTag, likely obscured by dust. With SLAM, the local terrain map allows precise navigation even when the global anchor is unavailable.
+A perfect stacked partial-autonomy run gives:
 
-### Sensors and why we chose them
+- Travel automation: 250
+- Excavation automation: 75
+- Dump automation: 50
+- Total: 375
 
-We run the **Luxonis OAK-D Pro** as our primary depth sensor. The OAK-D Pro was selected for its IP66 dust protection, active IR dot projector, and its ability to offload computer vision tasks to its onboard RVC2 chip.
+A one-cycle full-autonomy run gives 450.
 
-Active stereo matters because passive vision methods are heavily dependent on natural texture. Regolith does not generally offer the sort of sharp, stable features that indoor/warehouse SLAM pipelines utilise, and we cannot just bank on potential interesting features. Active stereo gives us depth via IR projection, which is valuable even if visual odometry ends up being only intermittently useful. It creates artificial texture to help with correspondence finding, which is necessary in a low-feature environment like this one.
+So the gap between a perfect partial stack and a full one-cycle run is only 75 points. That is a small reward jump for a large jump in coupling, testing burden, and failure modes.
 
-LiDAR is no longer part of the active navigation stack.
+For this team, with limited hardware, limited field testing, and a handoff problem in April to June, that trade is not attractive enough to be the baseline.
 
-### What "localisation" means for us
+## June 2026 baseline strategy
 
-In ROS terms, we keep the standard frame layout `map -> odom -> base_link`.
+The practical strategy is:
 
-We use a layered approach with strict job descriptions:
+1. build robust teleop first
+2. secure travel automation next
+3. add excavation automation
+4. add dump automation
+5. treat full-cycle autonomy as extra credit if the first four are already boringly reliable
 
-- **Global EKF (`ekf_filter_node_map`)** owns `map -> odom` and fuses AprilTag pose corrections.
-- **Local EKF (`ekf_filter_node_odom`)** owns `odom -> base_footprint` and stays smooth for planning and control.
-- **RTAB-Map SLAM** builds the map and does not publish `map -> odom`.
+That aligns with both the scoring and the team reality.
 
-The EKFs fuse visual odometry (`/visual_odometry`), IMU, and wheel odometry. Wheel odometry is treated as low-trust on regolith due to slip.
+## Travel automation is the main event
 
-A reminder worth stating explicitly because it will save hours later: high covariance means low trust, low covariance means high trust.
+Travel automation is worth 250 points by itself, which is more than excavation and dump automation combined.
 
-### Visual odometry
+That means the travel stack should get the best engineering attention:
 
-Visual odometry is currently provided by RTAB-Map `rgbd_odometry`, publishing `/visual_odometry` for EKF fusion.
+- localisation that survives random start orientation
+- obstacle handling that works on boulders and does not ignore craters
+- recoveries that are bounded and measurable
+- a mission supervisor that knows when to stop rather than thrash
 
-### Global correction (AprilTag + global EKF)
+If travel automation is weak, the rest of the autonomy story is mostly decoration.
 
-AprilTag detection is converted to `/tag_pose` (`PoseWithCovarianceStamped`) and fused by the global EKF. The global EKF then updates `map -> odom`.
+## Localisation strategy
 
-We take advantage of the navigation beacon mounting point provided near the start zone, facing the construction zone. The rulebook explicitly allows beacons/fiducials to be mounted there for navigation purposes. That fixed landmark becomes our absolute reference for correcting any residual drift.
+The travel strategy should assume this localisation stack:
 
-RTAB-Map remains responsible for map building and loop-closure support, but it is not the TF owner for `map -> odom`.
+- wheel odom and IMU for continuous local motion
+- AprilTag in the start zone as the primary global anchor
+- RTAB-Map as an optional mapping and real-hardware experiment, not a hard competition dependency
 
-### Dual-fixed camera behaviour
+That is the cleanest path to something you can explain, test, and hand over.
 
-While a rotating mast and dual-fixed camera strategies were both discussed, the active software path currently uses the front-facing camera topics.
+## Start-zone ritual
 
-### Tag-based localisation behaviour
+The start-zone routine should be explicit. The rules allow limited teleop there to localise before a travel or full-autonomy attempt.
 
-AprilTag detection is not magic and it is not passive. The rover needs an explicit behaviour state for it.
+So the rover should:
 
-A typical sequence looks like this:
+1. boot with local odom already alive
+2. perform a short controlled scan or reposition inside the start zone
+3. acquire the tag board or beacon
+4. accept pose only after a stable detection window
+5. declare hands-free only after localisation is good enough
 
-When entering the construction/deposition side, the rover slows down and runs a short search (a controlled scan or slow rotation) to acquire the tag. Once detections are stable for a small window, the rover can optionally square up to reduce pose uncertainty, then it accepts the measurement and applies the global correction (updates `map -> odom`).
+That ritual needs to be repeatable, not improvised.
 
-If the tag lock fails (obstructed, too far, poor view), we continue on local odometry with reduced speed and more conservative planning, and try again on the next pass.
+## Obstacle handling
 
-### Shuttle Strategy
+The strategy splits the obstacle problem in two.
 
-We use a shuttle strategy to minimise wheel slip. Outbound, we drive forward and maintain front hazard coverage. Inbound/reverse handling is a planned extension once rear sensing is fully integrated. This avoids unnecessary in-place turns.
+### Boulders
 
-Skid steering on loose regolith causes significant slip and odometry error. By eliminating in-place rotation, we preserve odometry accuracy and reduce disturbance to the surface.
+Boulders are the straightforward part. Raw depth observations into Nav2 can work well enough here if the camera model, costmaps, and clearance tuning are sensible.
 
-Reverse-path strategy remains a design objective, but rear-camera integration is not active in the current `main` interfaces.
+### Craters
 
-### Validation Metrics
+Craters are the serious open problem.
 
-We do not graduate from prototype to competition ready until we prove three things. First, drift baseline: less than 5% error over 10 metres on sand using the EKF only. Second, loop closure: successful RTAB-Map relocalisation using only rock obstacles with the AprilTag covered. Third, reverse safety: ten out of ten successful reverse traverses through the obstacle field without collision.
+A standard obstacle layer is not a full negative-obstacle solution, so crater handling remains one of the main risks to travel automation. This needs dedicated work and should be treated as such, not as a small tuning detail.
 
-### References and rationale sources
+## Shuttle strategy
 
-- UK Lunabotics rule constraints (local file): `/Users/dot/lunabotics-stuff/UKLunabotics_RuleBook_v0.3_20_10_2025.pdf`
-- Nav2 docs: https://docs.nav2.org/
-- `robot_localization` package overview: https://index.ros.org/p/robot_localization/
-- `robot_localization` GPS integration guide: https://docs.ros.org/en/noetic/api/robot_localization/html/integrating_gps.html
-- RTAB-Map ROS docs: http://wiki.ros.org/rtabmap_ros
-- ROS frame conventions (REP-105): https://www.ros.org/reps/rep-0105.html
+A shuttle strategy still makes sense in principle because it reduces unnecessary turns and therefore reduces skid-steer slip.
 
-If you want the explicit architectural trade-offs behind this strategy, see [Design-decisions](Design-decisions).
+That said, the strategy should stay honest:
+
+- front-sensor-first travel is the baseline
+- rear-sensor-assisted shuttle behaviour is desirable
+- a true front-and-back autonomous shuttle should not be treated as solved until the rear sensing and control story is actually in place
+
+In other words, it is a good direction, not yet a banked capability.
+
+## Teleop and arena cameras
+
+The rover should be designed to run from robot-mounted video alone if possible. That is the cleanest way to preserve the arena camera score.
+
+Still, zero arena cameras should be treated as a target, not a religion. If one arena camera improves real run performance enough to offset the 60-point hit, it may be worth using. The team should prove that with tests rather than arguing about it from first principles.
+
+## Validation ladder
+
+The strategy should be validated in this order:
+
+1. teleop with usable, low-latency robot video
+2. start-zone localisation from random heading
+3. boulder avoidance in the lightweight arena
+4. crater-aware travel in the obstacle zone
+5. excavation action success and safe handback
+6. dump action success and safe handback
+7. only then any claim of full-cycle autonomy
+
+If that order feels boring, good. Boring is what you want here.
+
+## Stretch goal
+
+Full-cycle autonomy still belongs in the architecture, but as a stretch branch.
+
+The right way to think about it is:
+
+- the June baseline is stacked partial autonomy
+- the full-cycle story is what you grow into if the baseline stops being stressful
+
+That is a much healthier plan than pretending the stretch goal is the baseline and then acting surprised when everything is on fire.
+
+## References and rationale sources
+
+- [SoftwareArchitecture](SoftwareArchitecture)
+- [Localisation](Localisation)
+- [Planning](Planning)
+- [StateManagement](StateManagement)
+- [Research-Competition-Nav-Stack-2026-03-15](Research-Competition-Nav-Stack-2026-03-15)

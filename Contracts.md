@@ -1,147 +1,151 @@
 # Interface contracts
 
-This page is the interface truth table for the current stack.
+This page freezes the interface expectations for the June 2026 competition baseline.
 
-If there is ever a mismatch between implementation and expectation, this page should tell you exactly where the contract was broken: topic, message type, frame, rate, or QoS.
+It is intentionally stricter than the current CI JSON, because the JSON is behind the real system shape. If there is ever a mismatch between implementation and expectation, this page should make it obvious whether the break happened in:
 
-How to use this page:
-- If you are implementing a producer node, treat the relevant rows as required outputs.
-- If you are implementing a consumer node, treat the relevant rows as required inputs.
-- If you intentionally change an interface, update this page and the CI contract JSON in the same PR.
+- topic name
+- message type
+- frame ownership
+- action name
+- readiness or state contract
 
----
+If you intentionally change an interface, update this page and the CI contract JSON in the same change set.
 
-## 1. Sensors Layer
+## Contract categories
 
-The sensors layer publishes raw (or minimally processed) data from hardware. In simulation, Gazebo plugins publish directly to these topics.
+This page uses three labels:
 
-| Node (Hardware) | Gazebo Source (Sim) | Topic | Msg Type | Rate | Frame | QoS | Consumer |
-|-----------------|---------------------|-------|----------|------|-------|-----|----------|
-| `imu_driver` | IMU plugin | `/imu/data_raw` | `sensor_msgs/msg/Imu` | 100 Hz | `imu_frame` | SensorData | Localisation |
-| `wheel_odometry` | diff_drive plugin | `/odom` | `nav_msgs/msg/Odometry` | 20 Hz | `odom` > `base_footprint` | SensorData | Localisation |
-| `depth_camera_front` | rgbd_camera plugin | `/camera_front/points` | `sensor_msgs/msg/PointCloud2` | 5–15 Hz | `camera_front_optical_frame` | SensorData | Perception, Planning |
-| `depth_camera_front` | rgbd_camera plugin | `/camera_front/image` | `sensor_msgs/msg/Image` | 10–30 Hz | `camera_front_optical_frame` | SensorData | Perception, Localisation |
-| `depth_camera_front` | rgbd_camera plugin | `/camera_front/depth_image` | `sensor_msgs/msg/Image` | 10–30 Hz | `camera_front_optical_frame` | SensorData | Perception, Localisation |
-| `depth_camera_front` | rgbd_camera plugin | `/camera_front/camera_info` | `sensor_msgs/msg/CameraInfo` | 10–30 Hz | `camera_front_optical_frame` | SensorData | Perception, Localisation |
+- **Required**: part of the agreed June baseline
+- **Optional experimental**: useful, but not required for the baseline to work
+- **Deferred**: agreed direction, not yet fully wired in `main`
 
 ---
 
-## 2. Localisation Layer
+## 1. Required sensor interfaces
 
-Localisation fuses sensor data into two EKF outputs.
+| Interface | Type | Producer | Notes | Consumer |
+|-----------|------|----------|-------|----------|
+| `/imu/data_raw` | `sensor_msgs/msg/Imu` | IMU driver or sim IMU | Required local heading and angular rate source | Localisation |
+| `/odom` | `nav_msgs/msg/Odometry` | wheel odom or sim drive plugin | Required continuous local motion source | Localisation |
+| `/camera_front/points` | `sensor_msgs/msg/PointCloud2` | front depth camera or sim RGB-D | Required live obstacle source for Nav2 in the current baseline | Planning, Perception |
+| `/camera_front/image` | `sensor_msgs/msg/Image` | front RGB stream | Required if operator video or RGB processing uses it | Teleop, optional perception |
+| `/camera_front/depth_image` | `sensor_msgs/msg/Image` | front depth stream | Required if depth-image pipelines are used | Perception, optional RTAB-Map |
+| `/camera_front/camera_info` | `sensor_msgs/msg/CameraInfo` | front camera driver | Required for any RGB-D consumer | Perception, optional RTAB-Map |
+| `/camera_front_left` | `sensor_msgs/msg/Image` | left mono stream | Required for the current AprilTag plan | Localisation |
+| `/camera_front_left/camera_info_synthetic` or hardware equivalent | `sensor_msgs/msg/CameraInfo` | mono camera driver or republisher | Required for AprilTag detection | Localisation |
 
-| Node | Subscribes | Publishes | Msg Type | Rate | Frame | QoS | Consumer |
-|------|------------|-----------|----------|------|-------|-----|----------|
-| `ekf_filter_node_odom` | `/imu/data_raw`, `/odom`, `/visual_odometry` | `/odometry/filtered` | `nav_msgs/msg/Odometry` | 50 Hz | `odom` > `base_footprint` | Reliable | Nav2, SLAM |
-| `ekf_filter_node_odom` | - | TF: `odom` > `base_footprint` | `tf2_msgs/msg/TFMessage` | 50 Hz | - | Reliable | Everyone |
-| `ekf_filter_node_map` | `/imu/data_raw`, `/odom`, `/visual_odometry`, `/tag_pose` | `/odometry/global` | `nav_msgs/msg/Odometry` | 50 Hz | `map` > `odom` | Reliable | Nav2 |
-| `ekf_filter_node_map` | - | TF: `map` > `odom` | `tf2_msgs/msg/TFMessage` | 50 Hz | - | Reliable | Everyone |
+### Notes
 
-**Global correction path:**
-- `apriltag_ros` publishes detection TF.
-- `tag_pose_publisher` emits `/tag_pose` (`geometry_msgs/msg/PoseWithCovarianceStamped`).
-- `ekf_filter_node_map` fuses `/tag_pose`.
-
----
-
-## 3. Perception Layer
-
-Perception turns sensor data into semantic information: "here are obstacles", "here is the AprilTag", "here is my position on the map".
-
-### 3a. RTAB-Map Odometry + SLAM
-
-| Node | Subscribes | Publishes | Msg Type | Rate | Frame | Consumer |
-|------|------------|-----------|----------|------|-------|----------|
-| `rgbd_odometry` | `/camera_front/image`, `/camera_front/depth_image`, `/camera_front/camera_info` | `/visual_odometry` | `nav_msgs/msg/Odometry` | High | `odom` | EKF |
-| `rtabmap` | `/camera_front/image`, `/camera_front/depth_image`, `/camera_front/camera_info`, `/odometry/filtered` | `/map` | `nav_msgs/msg/OccupancyGrid` | On change | `map` | Nav2 |
-| `rtabmap` | - | TF: disabled | - | - | - | - |
-
-### 3b. Hazard Detection
-
-| Node | Subscribes | Publishes | Msg Type | Rate | Frame | Consumer |
-|------|------------|-----------|----------|------|-------|----------|
-| `hazard_detection` | `/camera_front/points` | - | `sensor_msgs/msg/PointCloud2` | - | - | - |
-| `hazard_detection` | - | `/hazards/front` | `sensor_msgs/msg/PointCloud2` | 5–10 Hz | `camera_front_optical_frame` | Nav2 costmap |
-
-### 3c. AprilTag Detection
-
-| Node | Subscribes | Publishes | Msg Type | Rate | Frame | Consumer |
-|------|------------|-----------|----------|------|-------|----------|
-| `apriltag_node` | `/camera_front/image`, `/camera_front/camera_info` | detection TF | `tf2_msgs/msg/TFMessage` | When visible | `camera_front_optical_frame` | `tag_pose_publisher` |
-| `tag_pose_publisher` | TF lookups | `/tag_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | Up to 10 Hz | `map` | `ekf_filter_node_map` |
+- A rear camera is not part of the required baseline contract yet.
+- The right mono stream is not required unless stereo odometry returns as an experiment.
 
 ---
 
-## 4. Planning Layer (Nav2)
+## 2. Required localisation interfaces
 
-Planning turns goals into paths and paths into velocity commands.
+| Interface | Type | Producer | Notes | Consumer |
+|-----------|------|----------|-------|----------|
+| `/odometry/filtered` | `nav_msgs/msg/Odometry` | local EKF | Required local fused odom output | Nav2, optional mapping |
+| `TF: odom -> base_footprint` | `tf2_msgs/msg/TFMessage` | local EKF | Required continuous local transform | Everyone |
+| `/tag_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | tag pose bridge | Required global correction input | global EKF |
+| `/odometry/global` | `nav_msgs/msg/Odometry` | global EKF | Required global fused pose output | Nav2, debug |
+| `TF: map -> odom` | `tf2_msgs/msg/TFMessage` | global EKF | Required global correction transform | Everyone |
 
-| Node | Subscribes | Publishes | Msg Type | Rate | Frame | Consumer |
-|------|------------|-----------|----------|------|-------|----------|
-| `costmap_2d` (local) | `/camera_front/points` | - | `sensor_msgs/msg/PointCloud2` | - | - | - |
-| `costmap_2d` (local) | `/hazards/front` | - | `sensor_msgs/msg/PointCloud2` | - | - | - |
-| `costmap_2d` (local) | - | `/local_costmap/costmap` | `nav_msgs/msg/OccupancyGrid` | 5 Hz | `odom` | Debug |
-| `costmap_2d` (global) | `/map` | - | `nav_msgs/msg/OccupancyGrid` | - | - | - |
-| `costmap_2d` (global) | - | `/global_costmap/costmap` | `nav_msgs/msg/OccupancyGrid` | 1 Hz | `map` | Debug |
-| `planner_server` | - | `/plan` | `nav_msgs/msg/Path` | On request | `map` | Debug |
-| `controller_server` | `/odometry/filtered` | - | `nav_msgs/msg/Odometry` | - | - | - |
-| `controller_server` | - | `/cmd_vel` | `geometry_msgs/msg/Twist` | 20 Hz | `base_link` | Control |
+### Required frame ownership
 
-**Action Servers:**
-- `/navigate_to_pose` - `nav2_msgs/action/NavigateToPose`
-- `/follow_waypoints` - `nav2_msgs/action/FollowWaypoints`
+- `map -> odom`: global EKF
+- `odom -> base_footprint`: local EKF
+- `base_footprint -> base_link`: URDF / robot_state_publisher
+- sensor frames under `base_link`: URDF / robot_state_publisher
 
 ---
 
-## 5. Control Layer
+## 3. Required planning and control interfaces
 
-Control converts `cmd_vel` into motor commands. In simulation, Gazebo's diff_drive plugin handles this directly.
+| Interface | Type | Producer | Notes | Consumer |
+|-----------|------|----------|-------|----------|
+| `/cmd_vel` | `geometry_msgs/msg/Twist` | Nav2 or teleop mux | Required drive command path | drive controller or sim drive plugin |
+| `/navigate_to_pose` | `nav2_msgs/action/NavigateToPose` | Nav2 | Required travel action contract | mission supervisor, operators |
+| `/follow_waypoints` | `nav2_msgs/action/FollowWaypoints` | Nav2 | Optional but useful for structured travel goals | mission supervisor |
+| `/joint_states` | `sensor_msgs/msg/JointState` | robot driver or sim drive plugin | Required for URDF state publication | robot_state_publisher |
 
-| Node (Hardware) | Gazebo Source (Sim) | Subscribes | Publishes | Msg Type | Rate | Consumer |
-|-----------------|---------------------|------------|-----------|----------|------|----------|
-| `drive_controller` | diff_drive plugin | `/cmd_vel` | - | `geometry_msgs/msg/Twist` | - | - |
-| `drive_controller` | diff_drive plugin | - | `/joint_states` | `sensor_msgs/msg/JointState` | 50 Hz | robot_state_publisher |
+### Costmap source rule
 
----
+For the current June baseline, Nav2 must be able to operate from `/camera_front/points` alone.
 
-## TF Tree
-
-```
-map
- └── odom
-      └── base_footprint
-           └── base_link
-                ├── imu_frame
-                 ├── camera_front_link
-                 │   └── camera_front_optical_frame
-                 └── wheel frames
-```
-
-| Transform | Published By | Type |
-|-----------|--------------|------|
-| `map` > `odom` | Global EKF (`ekf_filter_node_map`) | Dynamic (global correction) |
-| `odom` > `base_footprint` | EKF (`robot_localization`) | Dynamic (odometry) |
-| `base_footprint` > `base_link` | `robot_state_publisher` | Static |
-| `base_link` > sensor frames | `robot_state_publisher` | Static |
+Any extra perception source such as `/hazards/front` or a crater layer is allowed, but the baseline should not depend on it until it is proven and wired consistently.
 
 ---
 
-## Simulation vs Hardware
+## 4. Required mission interfaces
 
-| Component | Simulation Source | Hardware Source | Topic |
-|-----------|-------------------|-----------------|-------|
-| IMU | Gazebo IMU plugin | Physical IMU driver | `/imu/data_raw` |
-| Wheel Odom | Gazebo diff_drive plugin | Encoder node | `/odom` |
-| Depth camera | Gazebo rgbd_camera plugin | OAK-D driver | `/camera_front/*` |
-| Motor Control | Gazebo diff_drive | `drive_controller` node | `/cmd_vel` |
+| Interface | Type | Producer | Status | Consumer |
+|-----------|------|----------|--------|----------|
+| `/mission/excavate` | `lunabot_interfaces/action/Excavate` | material action server or real mechanism server | Required | mission supervisor |
+| `/mission/deposit` | `lunabot_interfaces/action/Deposit` | material action server or real mechanism server | Required | mission supervisor |
+| `/mission/state` | project-defined state topic | mission supervisor | Deferred but should become required | operators, logs |
+| `/mission/autonomy_mode` | project-defined mode topic | mission supervisor | Deferred but should become required | operators, logs |
+| `/mission/attempt_type` | project-defined attempt topic | mission supervisor | Deferred but recommended | operators, logs |
+| `/mission/time_remaining_s` | project-defined time topic | mission supervisor | Deferred but recommended | operators, logs |
+| `/mission/cycle_count` | project-defined count topic | mission supervisor | Deferred | operators, logs |
+| `/mission/last_failure_reason` | project-defined reason topic | mission supervisor | Deferred | operators, logs |
+
+### Baseline mission modes
+
+The mission layer should at minimum distinguish:
+
+- `TELEOP_ALLOWED`
+- `LOCALISE_START`
+- `AUTO_TRAVEL_ACTIVE`
+- `AUTO_EXCAVATE_ACTIVE`
+- `AUTO_DUMP_ACTIVE`
+- `SAFE_STOP`
+- `RUN_COMPLETE`
 
 ---
 
-## 6. Mission action contracts (current stubs)
+## 5. Optional experimental interfaces
 
-| Action Name | Type | Server Node | Purpose |
-|-------------|------|-------------|---------|
-| `/mission/excavate` | `lunabot_interfaces/action/Excavate` | `material_action_server` | Excavation phase contract |
-| `/mission/deposit` | `lunabot_interfaces/action/Deposit` | `material_action_server` | Deposition phase contract |
+These are useful, but they are not part of the required June baseline.
 
-Mission-state topics are still deferred until state manager wiring lands in `main`.
+| Interface | Type | Why it stays optional |
+|-----------|------|-----------------------|
+| `/visual_odometry` | `nav_msgs/msg/Odometry` | Useful for real-hardware experiments, but not a required June dependency |
+| `/visual_odometry/gated` | `nav_msgs/msg/Odometry` | Same reason as above |
+| `/map` | `nav_msgs/msg/OccupancyGrid` | Useful context, but travel should not collapse without it |
+| `/hazards/front` | `sensor_msgs/msg/PointCloud2` | Good future contract for crater-aware or semantic hazards, but not the current active Nav2 path |
+| `/nav/costmap_ready` | readiness topic | Useful if a costmap gate is adopted, but not yet stable on `main` |
+| rear camera topics | camera streams | Desirable for shuttle behaviour and teleop, but not yet frozen |
+
+---
+
+## 6. Current CI gap
+
+The current CI contract JSON is too small for the real system. It should be expanded to cover at least:
+
+- `/imu/data_raw`
+- `/odom`
+- `/camera_front/points`
+- `/camera_front_left`
+- `/camera_front_left/camera_info_synthetic` or hardware equivalent
+- `/odometry/filtered`
+- `/odometry/global`
+- `/tag_pose`
+- `/cmd_vel`
+- `/navigate_to_pose`
+- `/mission/excavate`
+- `/mission/deposit`
+- `TF map -> odom`
+- `TF odom -> base_footprint`
+- `TF base_footprint -> base_link`
+
+Mission-state topics should move from "deferred" to enforced once the small competition supervisor lands.
+
+---
+
+## 7. The practical contract decision
+
+The most important contract decision is this:
+
+The June baseline should freeze around a small set of interfaces that support teleop, travel automation, excavation automation, and dump automation. Anything outside that set should be treated as experimental until it proves it belongs.

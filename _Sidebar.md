@@ -23,6 +23,7 @@
 
 ### Research
 - [[Research]]
+- [[Architecture-Evaluation-and-June-2026-Plan]]
 - [[Research-Competition-Nav-Stack-2026-03-15]]
 - [[Research-VIO-Nav-Pipeline-Stabilisation-2026-03-14]]
 - [[Research-RTAB-Map-VIO-Crash-Drift-and-AprilTag-Detectability]]

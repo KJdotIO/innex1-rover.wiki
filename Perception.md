@@ -1,113 +1,127 @@
 ## Perception
 
-The perception layer is where we turn raw sensor streams into the things the rest of the stack can act on: a navigable world model, detected obstacles, and landmarks. This is where the robot starts to have an opinion about the environment instead of just forwarding sensor values.
+Perception is where the rover turns raw sensor data into something useful:
 
-Perception is not responsible for low-level sensor plumbing (that's Sensors) and not responsible for choosing where to drive (that's Planning). It sits in the middle: it answers "what does the world look like?" and hands that on to localisation and Nav2.
+- obstacles to avoid
+- ground that may not be safe to drive on
+- a known landmark that can reset global drift
+- operator video that is actually usable in the MCC
 
+That is deliberately broader than "run SLAM". For this competition, perception has to serve teleop, stacked partial autonomy, and any later full-autonomy attempt.
 
-## Competition constraints (read this first)
+## Competition constraints
 
-UK Lunabotics autonomy explicitly bans using the arena walls for mapping, autonomous navigation, and collision avoidance. That includes using the walls as landmarks for SLAM, and includes "brushing" the wall with any sort of contact sensor for avoidance.
+UK Lunabotics bans using the arena walls for mapping, autonomous navigation, and collision avoidance. That rules out the usual indoor shortcuts.
 
-This means we can't rely on the usual "indoor robotics cheat codes" (nice straight walls, obvious corners, stable features everywhere). Our perception stack has to work off terrain features (boulders, crater edges, local relief) and artificial landmarks only where permitted (start-zone fiducials/beacon).
+The perception stack therefore has to work off:
 
+- terrain geometry
+- allowed artificial landmarks in the start zone
+- robot-mounted sensing only
 
-## What belongs in "Perception"
+## June competition baseline
 
-Perception runs a few jobs in parallel because they answer different questions:
+The perception baseline for June is intentionally plain:
 
- - Where am I over time?
-    - This is map-building support for localisation and global anchoring. It keeps global drift bounded, but must not use walls as references.
-- What is safe to traverse right now?
-    - This is hazard detection from depth: finding obstacles above the ground and craters/drop-offs below it.
-- Where is a known landmark?
-    - This is AprilTag (or similar) detection for artificial landmarks like the start-zone targets allowed by the rulebook.
+- **front depth point cloud** for live obstacle observations
+- **front mono image** for AprilTag detection
+- **robot-mounted video** for teleop
+- **optional RTAB-Map** as a map-building and analysis tool, not a competition-critical dependency
 
+That is enough to build a credible June stack if the execution is clean.
 
-## Frames and ownership
+## Current repo divergence
 
-Perception plugs into the standard ROS frame layout `map → odom → base_link` (see REP-105).
+The code on `main` still reflects an older experimental split:
 
-For this project, we use a layered approach with strict job descriptions.
+- stereo visual odometry is still active in localisation
+- a `hazard_detection` path still exists in the codebase
+- Nav2 costmaps currently consume raw `/camera_front/points` rather than the hazard topic
 
-### Current implementation (`main`)
+So the live code is not yet the same thing as the agreed baseline. That is a documentation and integration problem, not proof that the baseline is wrong.
 
-- **Local EKF (`ekf_filter_node_odom`)** publishes `odom → base_footprint` for smooth local motion.
-- **Global EKF (`ekf_filter_node_map`)** publishes `map → odom` and applies global correction from `/tag_pose`.
-- **RTAB-Map SLAM** runs with TF publishing disabled and is used as a map builder.
+## The jobs perception actually has
 
-Perception itself doesn't usually publish TF. It makes sure all the observations it produces live in sensible frames. For example, hazards and tags can be expressed in `base_link`, `odom`, or `map` when needed, depending on who is consuming them.
+### 1. Operator vision
 
+Teleop is still a core part of the strategy. That means perception must provide operator-facing video that is stable, compressed, and clear enough to drive from without leaning on arena cameras unless that trade-off is genuinely worth it.
 
-## Map-building and odometry
+This matters as much as autonomy. A bad teleop feed can quietly destroy a run.
 
-We currently use RTAB-Map odometry (`rgbd_odometry`) plus RTAB-Map SLAM in map-building mode.
+### 2. Positive obstacle detection
 
-### RTAB-Map odometry (`rgbd_odometry`)
+Boulders are the easy half of the obstacle problem.
 
-`rgbd_odometry` publishes `/visual_odometry`, which both EKFs consume. This is the visual odometry source in the current codebase.
+A live front point cloud can already do useful work here, and that is why raw `/camera_front/points` has been a sensible temporary costmap source. It is simple, fast enough, and good at telling Nav2 that a rock is in the way.
 
-### RTAB-Map
+### 3. Negative obstacle detection
 
-RTAB-Map SLAM subscribes to fused local odometry and depth/RGB streams. It builds the map and supports loop closure, but does not own `map → odom`.
+Craters are the hard half.
 
-Global correction flows through the global EKF. AprilTag detections are converted into `/tag_pose` by `tag_pose_publisher` and fused by `ekf_filter_node_map`.
+This is the gap the team should stop dancing around. Standard obstacle marking is not naturally good at negative obstacles. A rover that avoids boulders but drives into craters is still not travel-autonomy ready.
 
-Critically, we map obstacles as features. We do not map walls. The boulders and crater edges in the obstacle zone provide the visual landmarks that RTAB-Map uses for loop closure.
+That means perception needs a proper crater or traversability path. The exact implementation is still open, but the requirement is not.
 
-SLAM is *not* our collision avoidance system. Immediate collision avoidance comes from hazard detection and costmaps.
+### 4. AprilTag detection
 
+AprilTag is not just a localisation feature. It is a perception task with its own success conditions:
 
+- the tag must be physically detectable from the rover geometry you actually build
+- the camera used for detection must have enough resolution and enough contrast
+- the software must avoid overreacting to single noisy detections
 
-## Local hazard detection
+For this project, the tag should be treated as a deliberate start-zone landmarking system, not as a background process that will somehow save everything.
 
-Depth cameras are our main "what's in front of me" sensor. Perception takes their 3D structure and turns it into a simple view: "here is where you should not drive". This feeds into Nav2's costmaps for immediate collision avoidance.
+### 5. Optional map building
 
-For our purposes, we care about positive obstacles (things sticking up out of the surface, like boulders) and negative obstacles (things missing from the surface, like craters or drop-offs).
+RTAB-Map still has value, especially when real hardware arrives. It can help with:
 
-The current pipeline takes depth clouds from the front camera and applies filtering before costmap integration.
+- map building
+- post-test analysis
+- loop-closure experiments on real terrain
 
-The active IR projection from the OAK-D Pro generates artificial texture, improving depth quality on visually uniform sand. First, a voxel grid filter downsamples the point cloud to a manageable density. Then a Statistical Outlier Removal (SOR) filter removes noise points that would otherwise create phantom obstacles.
+What it should not be allowed to do is hold the whole June plan hostage.
 
-The filtered hazard points are published on `/hazards/front` and fed into Nav2 obstacle marking. Clearing uses raytracing from the full front depth cloud (`/camera_front/points`).
+## OAK-D Pro implications
 
-This output is deliberately local and reactive: it should be good at "what's unsafe in front of me right now", not at producing a beautiful long-term terrain model.
+The OAK-D Pro is attractive here for practical reasons:
 
+- active stereo helps depth on low-texture surfaces
+- the mono sensors are useful for tag work
+- onboard encoding helps the teleop bandwidth story
+- onboard compute can help later if you want a lightweight onboard detector
 
-## YOLO and Advanced Detection
+That does not mean every problem should be pushed onto the camera. It just means the hardware is well suited to a depth-plus-tag baseline.
 
-While standard voxel-based depth detection is our baseline for avoiding boulders, YOLO may prove useful for more complex hazard identification, such as distinguishing crater rims from surface noise.
+## AprilTag design guidance
 
-Our approach is to begin with regular depth for obstacle detection. If the standard voxel grid approach proves inefficient or fails to reliably identify negative obstacles, we will transition to a YOLO-based model. We intend to evaluate YOLO by training a custom model for regolith features to run on the OAK-D Pro's onboard RVC2 chip, offloading the inference from the Jetson.
+If AprilTag is meant to be a serious global anchor, the perception design should reflect that.
 
+That means:
 
-## AprilTag detection (absolute ground truth)
+- prefer a rigid tag board or bundle over a lone tag if the rules allow it
+- place the camera so the board is visible from a sensible start-zone routine
+- detect from a mono stream with enough resolution to matter
+- gather a short window of detections and reject outliers
+- fuse only when the measurement is stable enough to earn trust
 
-We use artificial landmarks at important locations. Per the rulebook, they are only allowed at the start zone on a designated area/mounting point. The AprilTag provides an absolute anchor to correct accumulated drift.
+A sloppy tag setup will look fine in diagrams and dreadful in reality.
 
-We use the `apriltag_ros` node for detection. To save compute, detection is only active when the rover is in the Start Zone or Deposition Zone. There is no point running the detector when the tag is not visible.
+## What the active path should be
 
-When a tag is detected, `apriltag_ros` provides detection TF and `tag_pose_publisher` converts this into `PoseWithCovarianceStamped` on `/tag_pose`. The global EKF consumes `/tag_pose` and updates `map → odom` accordingly.
+The active perception path for June should be easy to explain:
 
+- front point cloud into Nav2 for live obstacle handling
+- AprilTag into the global EKF for start-zone anchoring
+- operator video encoded onboard and streamed within the comms budget
+- RTAB-Map optional and non-blocking
 
-## Costmap inputs (what Nav2 actually drives on)
-
-Nav2 does not plan directly from raw depth or SLAM internals. It plans using costmaps (grids of "how bad is it to be here?").
-
-Perception provides the observation sources those costmaps are built from:
-
-- Depth-derived hazards give terrain-aware obstacles (boulders and crater/drop-off areas) around the rover.
-- SLAM's map can be used as global context in the global costmap for long-range planning, if we choose to feed it in.
-
-Roughly:
-
-- The global costmap gets the big-picture structure (from SLAM's map and any static information we decide to add).
-- The local costmap gets the current hazards around the rover (from depth).
-
-Critically: costmaps can (and should) work even if SLAM is disabled or unreliable on a given run.
-
+If a perception component cannot justify its place in that story, it should probably move to the experimental branch rather than the baseline.
 
 ## Further reading
 
-- RTAB-Map ROS 2 package: https://github.com/introlab/rtabmap_ros
-- Luxonis OAK-D Pro datasheet: https://docs.luxonis.com/projects/hardware/en/latest/pages/DM9098pro/
+- [Localisation](Localisation)
+- [Planning](Planning)
+- [AutonomousNavigationStrategy](AutonomousNavigationStrategy)
+- [Research-Competition-Nav-Stack-2026-03-15](Research-Competition-Nav-Stack-2026-03-15)
+- [Experimental-RGBD-Stability-Handoff-2026-03-14](Experimental-RGBD-Stability-Handoff-2026-03-14)

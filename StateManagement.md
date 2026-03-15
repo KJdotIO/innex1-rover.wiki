@@ -1,229 +1,178 @@
 ## State management
 
-State management is the layer that decides what the rover should do next and when it should stop doing it. Without this layer, we can run individual skills, but we cannot run a robust full-cycle autonomous mission.
+State management is the layer that decides what the rover should do next, when autonomy is actually allowed to start, and when the robot should stop pretending that a failing attempt is still recoverable.
 
-This page currently documents the target mission logic and the transition from a classic FSM mindset to a Behaviour Tree-first orchestration model.
+For this project, state management is where the rulebook becomes software policy.
 
-If you want the short argument for why we made this shift, read DD-004 in [Design-decisions](Design-decisions) first, then come back here for the operational detail.
+## Competition constraints
 
+UK Lunabotics hands-free rules are strict:
 
-## Competition constraints (why this layer exists)
+- once an autonomy attempt begins, the team cannot touch controls
+- the judge has to be told before the attempt begins
+- if the team touches equipment before declaring completion or failure, the attempt scores zero
 
-UK Lunabotics autonomy is "hands-free": during an autonomy attempt, teams must not touch controls, and must not send commands to the rover (telemetry viewing is fine; commanding is not). The walls also can't be used for mapping, autonomous navigation, or collision avoidance.
+That means the rover needs a clean internal notion of:
 
-That means two things for software:
+- what mode it is in
+- what attempt is active
+- whether teleop is still legal
+- whether the robot is actually ready to begin an autonomy attempt
 
-- You can't rely on a human clicking goals mid-attempt if you're claiming full-cycle autonomy.
-- The robot must have a clear internal notion of "what mode am I in?" and be able to enforce it (teleop allowed vs hands-free active).
+## June competition baseline
 
+The June baseline should not begin with a giant full-cycle mission manager.
 
-## What belongs in state management
+It should begin with a small supervisor that can support the actual scoring plan:
+
+- start-zone localisation
+- travel automation
+- excavation automation
+- dump automation
+- safe stop and handback to teleop
+
+Full-cycle orchestration stays as a later extension.
+
+## Recommended control modes
+
+At the top level, the rover should know about these modes:
+
+- `PRECHECK`
+- `TELEOP_ALLOWED`
+- `LOCALISE_START`
+- `AUTO_TRAVEL_ACTIVE`
+- `AUTO_EXCAVATE_ACTIVE`
+- `AUTO_DUMP_ACTIVE`
+- `SAFE_STOP`
+- `RUN_COMPLETE`
+
+That is enough to support the scoring strategy without building an entire opera before the instruments are tuned.
+
+## What state management owns
 
 State management owns:
 
-- Mission sequencing: travel → excavate → travel → dump → repeat or stop.
-- Deciding when localisation is "good enough" to begin an autonomy attempt.
-- Choosing goal poses in fully autonomous mode (so no human "click-to-goal" is required).
-- Supervising recoveries and time-boxing them.
-- Enforcing safe stop and end-of-run behaviour.
+- attempt selection and mode gating
+- readiness checks before an autonomy attempt
+- sending the correct action or Nav2 request for the active attempt
+- time-boxing recoveries
+- publishing enough state for operators, logs, and judges to follow what happened
 
-State management does **not**:
-- Detect hazards (Perception does).
-- Plan paths (Nav2 does).
-- Convert motion commands into motor commands (Control does).
+State management does not own:
 
-Current implementation note:
-- Full state manager orchestration is still pending in `main`.
-- Excavation/deposition action contracts already exist (`/mission/excavate`, `/mission/deposit`) with stub servers in `lunabot_control`.
+- low-level path planning
+- hazard detection
+- motor control
+- camera streaming
 
+## Attempt-oriented thinking
 
-## Architecture direction
+This project should think in terms of scored attempts, not just one grand mission.
 
-The current implementation path is moving to BT-first orchestration, with a very small top-level mission phase model. In practice, this means:
+The key attempt types are:
 
-- a minimal mission phase publisher for high-level visibility (`PRECHECK`, `AUTONOMY_ACTIVE`, `SAFE_STOP`, `RUN_COMPLETE`), and
-- Behaviour Trees handling detailed sequencing and recovery logic.
+- **travel attempt**
+- **excavate attempt**
+- **dump attempt**
+- **full-cycle attempt** as a stretch mode
 
-Why this direction is preferred:
+That is a better mental model for June than pretending every run is already a full-cycle autonomy run.
 
-- recoveries are easier to compose and bound,
-- retries and fallbacks are explicit,
-- navigation orchestration aligns directly with Nav2’s native model,
-- behaviour is easier to inspect and tune than deeply nested FSM transitions.
+## Start-zone readiness gate
 
-The orchestration layer should still:
-- read mission timer and run status,
-- monitor localisation readiness,
-- trigger skill actions,
-- publish state and transition reasons for debugging and judging.
+The rover should never begin a travel autonomy attempt blind.
 
+The readiness gate should check:
 
-## Actions (skills as contracts)
+- local odom is fresh
+- required TF is present
+- AprilTag anchor has been acquired if the attempt requires global pose confidence
+- costmap or obstacle input is alive if the attempt is navigation-heavy
+- the robot is still inside the start zone if this is a travel or full-autonomy declaration
 
-We will make use of ROS 2 Actions to implement the individual skills and FSM transitions.
+This needs to be measurable. "Looks fine in RViz" is not a state machine.
 
-Treat each autonomous skill as an action server with a clear start/stop contract:
+## Suggested flow for June
 
-- Travel: implemented by Nav2 (`NavigateToPose` / `FollowWaypoints`).
-- Excavation: our action server (dig cycle, bin monitoring, abort conditions).
-- Dumping: our action server (align, actuate dump, confirm, abort conditions).
+### Travel automation
 
+1. `PRECHECK`
+2. `TELEOP_ALLOWED`
+3. `LOCALISE_START`
+4. judge callout
+5. `AUTO_TRAVEL_ACTIVE`
+6. success or failure
+7. `TELEOP_ALLOWED` or `SAFE_STOP`
 
-## High level state machine
+### Excavation automation
 
-This is the intended mission FSM flow:
+1. teleop or prior travel puts the rover in the excavation zone
+2. readiness check confirms mechanism state is safe
+3. judge callout
+4. `AUTO_EXCAVATE_ACTIVE`
+5. mechanism retracts cleanly
+6. `TELEOP_ALLOWED` or `SAFE_STOP`
 
-- `INITIAL_SETUP`: bringup, comms, no movement yet.
-- `READY_FOR_MISSION`: waiting for the start command.
-- `BEGIN_RUN`: start the run timer (~20 minutes).
-- `LOCALISE_START`: allowed teleop in the start zone to localise (time-boxed).
-- `AUTON_TRAVEL_TO_EXCAVATION`: send Nav2 goal to excavation zone.
-- `AUTON_EXCAVATE`: run the excavate action.
-- `AUTON_NAV_TO_DEPOSITION`: send Nav2 goal to deposition zone.
-- `AUTON_DEPOSIT`: run deposit action.
-- `CYCLE_DECIDE`: decide repeat vs end (time remaining, faults, cycle count).
-- `MISSION_ENDING`: cancel actions, zero `cmd_vel`, inhibit further behaviour.
-- `AWAIT_REMOVAL`: robot stationary; waiting for removal.
+### Dump automation
 
-And safety / recovery:
+1. teleop or prior travel puts the rover at the construction approach
+2. before crossing into the construction zone, prepare the attempt
+3. judge callout
+4. `AUTO_DUMP_ACTIVE`
+5. dump completes and closes cleanly
+6. `TELEOP_ALLOWED` or `SAFE_STOP`
 
-- `SAFE_STOP`: immediate stop (no further actions), then decide whether recovery is allowed or we end the run.
-- `RECOVERY_LOCALISATION`: short routine to regain a usable pose estimate, then retry localisation.
-- `RECOVERY_NAV`: bounded routine when Nav2 fails (clear costmaps, replan, small reposition), then retry navigation.
-- `RECOVERY_EXCAVATE`: bounded routine when excavation fails (retract, reset, small reposition), then retry excavation.
-- `RECOVERY_DEPOSIT`: bounded routine when deposit fails (re-align, reset, retry), then retry deposit.
+That is the baseline flow the software should support first.
 
-Also: once the competition timer has started, the robot has 5 minutes to move. If it has not moved by the 5-minute mark, the robot is considered inoperable and the run will end.
+## Full-cycle autonomy
 
+Full-cycle autonomy still belongs in the long-term state model, but it should be clearly marked as a stretch path.
 
-## Localisation gating (the "don't start blind" rule)
+If it is documented as the default path everywhere, new members will keep building towards the wrong target and wondering why nothing ever feels finished.
 
-`LOCALISE_START` should have a very clear "exit condition" that is measurable, not vibes:
+## Recovery philosophy
 
-- TF is valid (`odom → base_footprint` is being published, and optionally `map → odom` if we're using it).
-- Localisation covariance is below a defined threshold.
-- (Optional) Start-zone fiducial/beacon alignment succeeded at least once.
+Recoveries should be bounded and specific:
 
-If we can't meet those conditions within a time limit, we either:
-- Fall back to a conservative mode (short-distance travel only), or
-- Declare failure and end the run cleanly.
+- nav recovery
+- excavation recovery
+- dump recovery
+- localisation recovery
 
+They should not be infinite and they should not be mysterious.
 
-## Goal selection (semi vs fully autonomous)
+If a recovery consumes too much time or repeats too often, the supervisor should terminate the attempt and hand back cleanly. That is better than burning half the run in denial.
 
-Semi-autonomous (single skill autonomy):
-- Operator may set a goal pose before the hands-free period begins.
-- State manager triggers Nav2 to execute it and monitors success/failure.
+## What we should publish
 
-Fully autonomous (bridged attempts):
-- The mission manager must pick the next goal pose internally (no operator clicking).
-- Goals should be selected from a small set of known "zone entry / approach" waypoints defined relative to the start-zone anchor frame, with local adjustments based on current hazards.
+The mission telemetry should stop being an afterthought.
 
-If a human needs to click "send next goal", it isn't hands-free, so it isn't bridged autonomy.
+Minimum useful topics:
 
+- `/mission/state`
+- `/mission/autonomy_mode`
+- `/mission/attempt_type`
+- `/mission/time_remaining_s`
+- `/mission/cycle_count`
+- `/mission/last_failure_reason`
 
-## Recovery philosophy (time-boxed, not infinite)
+Those are useful for debugging, handoff, and explaining behaviour to judges.
 
-Recovery is for when a skill fails but the rover is still fundamentally fine. Instead of immediately ending the run, we do a small, bounded set of recovery behaviours and try again.
+## Current repo divergence
 
-This must be time-boxed. If we spend half the run recovering then we aren't recovering, we're just slowly touring the arena.
+The repo already has useful building blocks:
 
-Rule of thumb:
-- Recovery states loop back into the task that failed (nav, excavate, deposit, localisation).
-- `SAFE_STOP` is not recovery. It is where we go when we need the robot to stop and wait, or when recovery has been exhausted.
+- excavation and deposit action contracts exist
+- a BT shell exists
+- mission-state topics are listed as deferred in CI contracts
 
+What it does not yet have is a fully aligned competition-first supervisor on `main`.
 
-## Transitions (what triggers state changes)
+That is fine. It just means the next step should be a small, honest supervisor rather than a sprawling mission framework.
 
-- `BEGIN_RUN` → `LOCALISE_START`: run started (start command / start clock).
-- `LOCALISE_START` → `AUTON_TRAVEL_TO_EXCAVATION`: localisation "good enough" (covariance threshold, transforms valid).
-- `AUTON_TRAVEL_TO_EXCAVATION` → `AUTON_EXCAVATE`: Nav2 action success.
-- `AUTON_EXCAVATE` → `AUTON_NAV_TO_DEPOSITION`: excavate action success or "bin full".
-- `AUTON_NAV_TO_DEPOSITION` → `AUTON_DEPOSIT`: Nav2 success.
-- `AUTON_DEPOSIT` → `CYCLE_DECIDE`: deposit action success.
+## Further reading
 
-Recovery transitions:
-- `LOCALISE_START` → `RECOVERY_LOCALISATION`: localisation failed (timeout / covariance too high).
-- `RECOVERY_LOCALISATION` → `LOCALISE_START`: recovery complete (retry localisation).
-
-- `AUTON_TRAVEL_TO_EXCAVATION` → `RECOVERY_NAV`: Nav2 goal failed.
-- `AUTON_NAV_TO_DEPOSITION` → `RECOVERY_NAV`: Nav2 goal failed.
-- `RECOVERY_NAV` → `AUTON_TRAVEL_TO_EXCAVATION`: retry nav to excavation.
-- `RECOVERY_NAV` → `AUTON_NAV_TO_DEPOSITION`: retry nav to deposition.
-
-- `AUTON_EXCAVATE` → `RECOVERY_EXCAVATE`: excavation failed (timeout / fault).
-- `RECOVERY_EXCAVATE` → `AUTON_EXCAVATE`: retry excavation.
-
-- `AUTON_DEPOSIT` → `RECOVERY_DEPOSIT`: deposit failed (timeout / fault).
-- `RECOVERY_DEPOSIT` → `AUTON_DEPOSIT`: retry deposit.
-
-Stop / end transitions:
-- Any state → `SAFE_STOP`: fault, timeout, or judge stop.
-- Any state → `MISSION_ENDING`: run timer expired / inoperable condition.
-
-
-## What we publish (so we can debug)
-
-Proposed mission telemetry (minimum):
-
-- `/mission/state` (string)
-- `/mission/autonomy_mode` (TELEOP_ALLOWED vs HANDS_FREE_ACTIVE)
-- `/mission/time_remaining_s` (time remaining in seconds)
-- `/mission/cycle_count` (number of cycles completed)
-- `/mission/last_failure_reason` (nav failed, excavate timeout, etc.)
-
-These mission-state topics are currently listed as deferred in CI contracts until state manager wiring lands in `main`.
-
-
-## State diagram
-
-```mermaid
-stateDiagram
-    direction TB
-
-    [*] --> INITIAL_SETUP
-    INITIAL_SETUP --> READY_FOR_MISSION
-    READY_FOR_MISSION --> BEGIN_RUN
-    BEGIN_RUN --> LOCALISE_START
-
-    LOCALISE_START --> AUTON_TRAVEL_TO_EXCAVATION
-    AUTON_TRAVEL_TO_EXCAVATION --> AUTON_EXCAVATE
-    AUTON_EXCAVATE --> AUTON_NAV_TO_DEPOSITION
-    AUTON_NAV_TO_DEPOSITION --> AUTON_DEPOSIT
-    AUTON_DEPOSIT --> CYCLE_DECIDE
-
-    CYCLE_DECIDE --> AUTON_TRAVEL_TO_EXCAVATION
-    CYCLE_DECIDE --> MISSION_ENDING
-    MISSION_ENDING --> AWAIT_REMOVAL
-    AWAIT_REMOVAL --> [*]
-
-    LOCALISE_START --> RECOVERY_LOCALISATION
-    RECOVERY_LOCALISATION --> LOCALISE_START
-
-    AUTON_TRAVEL_TO_EXCAVATION --> RECOVERY_NAV
-    AUTON_NAV_TO_DEPOSITION --> RECOVERY_NAV
-    RECOVERY_NAV --> AUTON_TRAVEL_TO_EXCAVATION
-    RECOVERY_NAV --> AUTON_NAV_TO_DEPOSITION
-
-    AUTON_EXCAVATE --> RECOVERY_EXCAVATE
-    RECOVERY_EXCAVATE --> AUTON_EXCAVATE
-
-    AUTON_DEPOSIT --> RECOVERY_DEPOSIT
-    RECOVERY_DEPOSIT --> AUTON_DEPOSIT
-
-    INITIAL_SETUP --> SAFE_STOP
-    READY_FOR_MISSION --> SAFE_STOP
-    BEGIN_RUN --> SAFE_STOP
-    LOCALISE_START --> SAFE_STOP
-    AUTON_TRAVEL_TO_EXCAVATION --> SAFE_STOP
-    AUTON_EXCAVATE --> SAFE_STOP
-    AUTON_NAV_TO_DEPOSITION --> SAFE_STOP
-    AUTON_DEPOSIT --> SAFE_STOP
-    CYCLE_DECIDE --> SAFE_STOP
-
-    RECOVERY_LOCALISATION --> SAFE_STOP
-    RECOVERY_NAV --> SAFE_STOP
-    RECOVERY_EXCAVATE --> SAFE_STOP
-    RECOVERY_DEPOSIT --> SAFE_STOP
-
-    SAFE_STOP --> MISSION_ENDING
+- [AutonomousNavigationStrategy](AutonomousNavigationStrategy)
+- [Planning](Planning)
+- [Contracts](Contracts)
+- [Autonomy-cycle-walkthrough](Autonomy-cycle-walkthrough)

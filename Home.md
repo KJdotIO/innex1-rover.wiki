@@ -11,7 +11,8 @@ For practical run and debug work, use [Operations](Operations). For onboarding c
 For deeper investigations, post-mortems, and literature-backed technical notes, use [Research](Research).
 
 Latest active work:
-- [Research-Competition-Nav-Stack-2026-03-15](Research-Competition-Nav-Stack-2026-03-15) — VO removed, arena rebuilt for UK Lunabotics 2026, competition-proven architecture
+- [Architecture-Evaluation-and-June-2026-Plan](Architecture-Evaluation-and-June-2026-Plan) — current project-level evaluation, scoring trade-offs, and recommended June baseline
+- [Research-Competition-Nav-Stack-2026-03-15](Research-Competition-Nav-Stack-2026-03-15) — branch-level competition nav stack investigation
 - [Research-VIO-Nav-Pipeline-Stabilisation-2026-03-14](Research-VIO-Nav-Pipeline-Stabilisation-2026-03-14)
 - [Experimental-RGBD-Stability-Handoff-2026-03-14](Experimental-RGBD-Stability-Handoff-2026-03-14)
 

@@ -2,6 +2,8 @@
 
 This page explains one full autonomous cycle in plain language, from startup to recovery. It is written as a narrative on purpose so new members can follow the flow without memorising every topic and node first.
 
+Important context: this page describes the **stretch** full-cycle path, not the June 2026 baseline. The current competition-first strategy is stacked partial autonomy plus robust teleop. Read [AutonomousNavigationStrategy](AutonomousNavigationStrategy) and [StateManagement](StateManagement) first, then come back here if you are working on the longer-term full-cycle path.
+
 ## The cycle at a glance
 
 ```mermaid
