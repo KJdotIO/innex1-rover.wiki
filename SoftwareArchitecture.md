@@ -21,16 +21,13 @@ flowchart LR
     end
 
     subgraph Localisation["Localisation"]
-        RTABOdom[RTAB-Map rgbd_odometry]
         EKFLocal[EKF local odom->base_footprint]
         AprilTag[apriltag_ros]
         TagPose[Tag pose publisher]
         EKFGlobal[EKF global map->odom]
         RTABMap[RTAB-Map map builder]
-    end
-
-    subgraph Perception["Perception"]
-        Hazards[Hazard detection]
+        CostmapGate[Costmap ready gate]
+        Dashboard[Status dashboard]
     end
 
     subgraph Planning["Planning"]
@@ -45,29 +42,28 @@ flowchart LR
 
     Encoders -->|/odom| EKFLocal
     IMU -->|/imu/data_raw| EKFLocal
-    RTABOdom -->|/visual_odometry| EKFLocal
 
     Encoders -->|/odom| EKFGlobal
     IMU -->|/imu/data_raw| EKFGlobal
-    RTABOdom -->|/visual_odometry| EKFGlobal
     TagPose -->|/tag_pose| EKFGlobal
 
-    DepthFront -->|/camera_front/image and /camera_front/camera_info| AprilTag
+    DepthFront -->|/camera_front/image| AprilTag
     AprilTag -->|tag TF| TagPose
 
-    DepthFront -->|/camera_front/image and /camera_front/depth_image| RTABOdom
-    DepthFront -->|/camera_front/image and /camera_front/depth_image| RTABMap
+    DepthFront -->|/camera_front/image + depth| RTABMap
     EKFLocal -->|/odometry/filtered| RTABMap
 
-    DepthFront -->|/camera_front/points| Hazards
-    Hazards -->|/hazards/front| Costmaps
-    DepthFront -->|camera_front points clearing source| Costmaps
+    DepthFront -->|/camera_front/points| Costmaps
+    DepthFront -->|/camera_front/points| CostmapGate
+    CostmapGate -->|/nav/costmap_ready| Nav2
 
     EKFLocal -->|local motion estimate| Nav2
     EKFGlobal -->|map to odom correction| Nav2
     Costmaps -->|obstacle layers| Nav2
     Nav2 -->|/cmd_vel| Drive
 ```
+
+> **Note:** Visual odometry (RTAB-Map rgbd_odometry) has been intentionally removed. Wheel odom + IMU provide continuous pose; AprilTag provides absolute corrections. RTAB-Map runs for map building and loop closure only. See [Research-Competition-Nav-Stack-2026-03-15](Research-Competition-Nav-Stack-2026-03-15) for rationale.
 
 ## Frame ownership
 
@@ -78,11 +74,11 @@ flowchart TD
     BaseFootprint -->|static transform| BaseLink[base_link]
 ```
 
-The important bit is ownership. RTAB-Map is used for map-building, but it does not own `map->odom` in the current architecture. The global EKF owns that transform.
+The important bit is ownership. RTAB-Map is used for map-building only and does not publish any TF transforms. The global EKF owns `map->odom`.
 
-## Current status in `main`
+## Current status
 
-Dual EKF is active, AprilTag-based global correction is active, and depth hazard feeds are wired into Nav2 costmaps. LiDAR is not in the active navigation path.
+Dual EKF is active with wheel odom + IMU (no visual odometry). AprilTag-based global correction is active. Depth point cloud feeds directly into Nav2 costmaps. A costmap ready gate prevents navigation before obstacle data arrives. A status dashboard provides compact periodic health summaries.
 
 State orchestration is currently transitioning to a BT-first approach. Mission sequencing details live in [StateManagement](StateManagement).
 

@@ -24,11 +24,11 @@ For this rover, we use a layered approach.
 
 We use `robot_localization` as an Extended Kalman Filter (EKF) to fuse multiple odometry sources into a single smooth transform. Configuration is handled via a boolean matrix representing the 15 degrees of freedom in the robot's state: `[X, Y, Z, Roll, Pitch, Yaw, VX, VY, VZ, VRoll, VPitch, VYaw, AX, AY, AZ]`. This matrix allows us to specify exactly which data points from each sensor should be fused into the final state estimate.
 
-Our strategy for the arena uses a "trust but verify" logic. We prioritise visual odometry for position (`odom1: /visual_odometry`) because it tracks terrain motion and is less affected by wheel slip than encoder-only position.
+Our strategy for the arena uses wheel odometry and IMU as the continuous backbone, with AprilTag providing absolute corrections. Visual odometry has been intentionally removed based on convergent evidence from Purdue, WPI, and Luxonis that it adds failure modes without proportional benefit in a small arena. See [Research-Competition-Nav-Stack-2026-03-15](Research-Competition-Nav-Stack-2026-03-15) for the full rationale.
 
-The **IMU** serves as the primary reference for relative **Yaw** (heading) and **Yaw Velocity** (turn rate). It keeps the rover's internal orientation stable even if the wheels are spinning in place. It is important to note that we do not use a compass nor a magnetometer. The IMU tracks rotation relative to our starting pose in the deposition zone, which is aligned using fiducials.
+**Wheel odometry** provides position (X, Y) and velocity (VX, VYaw). On sand, this drifts during turns due to skid-steer slip, so process noise is set high (0.10 for X/Y/Yaw) to ensure the EKF trusts AprilTag corrections when available.
 
-For **wheel odometry**, we still fuse velocity and yaw-rate hints, but in the current config we also fuse X/Y from `/odom` to keep simulation behaviour stable.
+The **IMU** serves as the primary reference for relative **Yaw** (heading) and **Yaw Velocity** (turn rate). It keeps the rover's internal orientation stable even if the wheels are spinning in place. It is important to note that we do not use a compass nor a magnetometer. The IMU tracks rotation relative to our starting pose, which is corrected by the AprilTag beacon.
 
 The EKF runs in a mostly 2D mindset (x, y, yaw), since the arena is effectively flat. It outputs:
 
@@ -37,15 +37,13 @@ The EKF runs in a mostly 2D mindset (x, y, yaw), since the arena is effectively 
 
 Everything else in the stack treats this as "the truth" for local motion.
 
-### Visual odometry source
+### Visual odometry (disabled)
 
-Visual odometry currently comes from RTAB-Map `rgbd_odometry`, published on `/visual_odometry` and fused in both EKFs.
+Visual odometry from RTAB-Map `rgbd_odometry` has been removed from the active pipeline. In simulation, the flat sand texture provides insufficient visual features for reliable tracking. On real hardware with real sand texture, VO can be re-enabled as a one-line config change in `ekf.yaml`. See [Research-Competition-Nav-Stack-2026-03-15](Research-Competition-Nav-Stack-2026-03-15).
 
 ### RTAB-Map
 
-RTAB-Map subscribes to fused odometry and depth images from the OAK-D Pro. It builds the global 3D map and handles loop closure when it recognises terrain features (boulders, crater edges).
-
-RTAB-Map does not publish `map → odom`; global correction is handled by the global EKF with AprilTag-based updates via `/tag_pose`.
+RTAB-Map subscribes to fused odometry and depth images from the OAK-D Pro. It builds the occupancy map for Nav2 and performs loop closure from images. It does not run visual odometry and does not publish TF transforms. Global correction is handled by the global EKF with AprilTag-based updates via `/tag_pose`.
 
 ## Localise in the start zone
 

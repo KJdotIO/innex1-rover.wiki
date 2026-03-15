@@ -10,8 +10,9 @@ For practical run and debug work, use [Operations](Operations). For onboarding c
 
 For deeper investigations, post-mortems, and literature-backed technical notes, use [Research](Research).
 
-Latest active handoff:
-- [Experimental-RGBD-Stability-Handoff-2026-03-14](Experimental-RGBD-Stability-Handoff-2026-03-14)
+Latest active work:
+- [Research-Competition-Nav-Stack-2026-03-15](Research-Competition-Nav-Stack-2026-03-15) — VO removed, arena rebuilt for UK Lunabotics 2026, competition-proven architecture
 - [Research-VIO-Nav-Pipeline-Stabilisation-2026-03-14](Research-VIO-Nav-Pipeline-Stabilisation-2026-03-14)
+- [Experimental-RGBD-Stability-Handoff-2026-03-14](Experimental-RGBD-Stability-Handoff-2026-03-14)
 
 If any page feels vague, update it straight away. The wiki should be clear enough for new joiners and precise enough to implement from.
