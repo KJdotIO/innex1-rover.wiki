@@ -6,7 +6,7 @@ Date: 15 March 2026
 
 This page exists because the project had started to split into different versions of itself, and they were no longer close enough to pretend that was fine.
 
-One version lives on `main`. Another lives in the research notes and handoff pages. The third is the one that actually has to survive the UK Lunabotics competition in June. Those versions overlap, but they are not the same. That is where a lot of the recent confusion came from. People were not always disagreeing about the same system. They were arguing from different baselines.
+One version lives on `main`. Another lives in the research notes and handoff pages. The third is the one that actually has to survive the UK Lunabotics competition in June. Those versions overlap, but they are not the same.
 
 So this page is meant to pin the thing down properly. Not with a grand vision statement. Just with a clear read of what the rulebook rewards, what the stack actually does today, what is still weak, and what the team should build from now until the competition.
 
