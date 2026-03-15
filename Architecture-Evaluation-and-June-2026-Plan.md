@@ -2,492 +2,223 @@
 
 Date: 15 March 2026
 
-## Why this report exists
+## Why this page exists
 
-This report pulls together the rulebook, the local wiki, the recent research and handoff pages, the current repository state, the electrical planning documents, Purdue Lunabotics' public stack, and Luxonis' current OAK-D and DepthAI documentation.
+This page exists because the project had started to split into different versions of itself, and they were no longer close enough to pretend that was fine.
 
-The point is not to produce one more grand strategy document. The point is to stop the project from arguing with itself.
+One version lives on `main`. Another lives in the research notes and handoff pages. The third is the one that actually has to survive the UK Lunabotics competition in June. Those versions overlap, but they are not the same. That is where a lot of the recent confusion came from. People were not always disagreeing about the same system. They were arguing from different baselines.
 
-Right now the project has three different stories running at once:
+So this page is meant to pin the thing down properly. Not with a grand vision statement. Just with a clear read of what the rulebook rewards, what the stack actually does today, what is still weak, and what the team should build from now until the competition.
 
-- the code on `main`
-- the newer research notes and handoffs
-- the competition reality the team will actually face in June
+## What I reviewed
 
-Those stories overlap, but they are not the same. This report is the attempt to pin them back together.
+I went through the rulebook, the main architecture pages in the wiki, the recent research pages, and the handoff notes. The recent pages mattered quite a lot because they show where the thinking had moved even when `main` had not caught up yet. The most useful ones were `Research-Competition-Nav-Stack-2026-03-15.md`, `Experimental-RGBD-Stability-Handoff-2026-03-14.md`, `Research-VIO-Nav-Pipeline-Stabilisation-2026-03-14.md`, `Research-Camera-Only-Odometry-Strategy-RTAB-Map-Stereo-and-Alternative-Backends.md`, and `Research.md`.
 
-## Sources reviewed
+I also checked the current repository state, the electrical planning material, the comms bandwidth note, Purdue Lunabotics' public repository, and Luxonis' OAK-D Pro and DepthAI documentation. That mix matters. If you only read the repo, you miss the intent. If you only read the wiki, you miss the reality.
 
-### Local project sources
+## Where this leaves the project
 
-- `UKLunabotics_RuleBook_v0.3_20_10_2025.pdf`
-- core wiki pages: architecture, localisation, planning, perception, state management, contracts
-- recent research and handoff pages, especially:
-  - `Research-Competition-Nav-Stack-2026-03-15.md`
-  - `Experimental-RGBD-Stability-Handoff-2026-03-14.md`
-  - `Research-VIO-Nav-Pipeline-Stabilisation-2026-03-14.md`
-  - `Research-Camera-Only-Odometry-Strategy-RTAB-Map-Stereo-and-Alternative-Backends.md`
-  - `Research.md`
-- current repository state on `main`
-- electrical and comms planning documents
+The project is not cooked. It is also not one clever merge away from being done. Those are the two extremes people tend to bounce between when they are stressed, and neither is especially useful.
 
-### External references
+The sensible June baseline is still this: robust teleop, travel automation, excavation automation, dump automation, wheel odom plus IMU as the continuous local backbone, AprilTag-first global anchoring, a simpler rover model, and a lighter default arena. RTAB-Map can stay in the repo, and it probably should, but as an experiment and a real-hardware bonus rather than the thing the whole competition strategy quietly leans on.
 
-- Purdue Lunabotics public repository and public documentation
-- Luxonis OAK-D Pro product and pricing information
-- Luxonis DepthAI documentation, including Device and Record/Replay docs
+That is a serious amount of work. It is not ridiculous. That distinction matters.
 
-## Executive judgement
+## What the rulebook actually rewards
 
-The project is not dead, and it is not secretly one clean merge away from being done either.
+The biggest scoring mistake teams can make here is to look only at the autonomy table, get hypnotised by the words "full autonomy", and forget that the construction score has uncapped parts. The rulebook does not reward elegance. It rewards points.
 
-The honest position is this:
+There are two different scoring families. The first is the fixed-point family: autonomy and arena camera use. The second is the uncapped family: berm construction productivity normalised by robot mass and by energy. The fixed points are easier to talk about, so they get all the attention. The uncapped ones are where the score can quietly get away from you.
 
-- the team should not treat full-cycle autonomy as the June delivery baseline
-- the right competition baseline is robust teleop plus stacked partial autonomy
-- travel automation is the most important autonomy target by some distance
-- the simulation stack needs simplifying, not embellishing
-- the Leo-based rover model should be replaced with a simpler four-wheel skid-steer stand-in
-- the heavy arena should stop being the default world
-- AprilTag needs to be treated as a serious subsystem, not a lucky extra
-- crater handling is still the main technical hole in autonomy
-- the contracts need to grow up
+The berm terms are written in the rulebook as:
 
-There is good news hidden in that. The path forward is narrow, but it is clear.
+```text
+BCP_mass   = 4.4 × (berm volume cm3 / run minutes / robot mass kg)
+BCP_energy = 1.5 × (berm volume cm3 / run minutes / energy used Wh)
+```
 
-## The rulebook in plain English
+The rulebook's own example uses `77551 cm3 / 15 min / 66 kg` for the mass-normalised term and `77551 cm3 / 15 min / 36 Wh` for the energy-normalised term. That gives:
 
-The rulebook gives you several ways to score, but they are not all equal in difficulty or value.
+```text
+BCP_mass   = 4.4 × (77551 / 15 / 66) = 344.6
+BCP_energy = 1.5 × (77551 / 15 / 36) = 215.4
+```
 
-### Fixed-point scoring that matters most
+That is `560.0` productivity points before you even touch autonomy. It is worth pausing on that. The rulebook's own example productivity subtotal is already bigger than the `450` for one-cycle full autonomy, and not far off the `600` for full-run full autonomy. So yes, autonomy matters. No, it is not the whole game.
 
-Autonomy points are available as:
+The fixed autonomy points are:
 
-- Excavation automation: 75
-- Dump automation: 50
-- Travel automation: 250
-- Full autonomy, one cycle: 450
-- Full autonomy, full run: 600
+```text
+Excavation automation  =  75
+Dump automation        =  50
+Travel automation      = 250
+Full autonomy, 1 cycle = 450
+Full autonomy, full run= 600
+```
 
-The important combination rule is that excavation, dump, and travel automation can be combined, even across separate passes in the run. That means the practical "partial autonomy" stack is worth 375 points.
+The useful rulebook detail is that excavation, dump, and travel automation can be combined across separate passes in the same run. The rulebook is explicit on this. It also says those three do not combine with full autonomy or full autonomy one cycle. So the real "stacked partial autonomy" score is:
 
-That single fact changes the strategy.
+```text
+75 + 50 + 250 = 375
+```
 
-A perfect partial stack gives 375. A perfect one-cycle full-autonomy run gives 450. The gap is only 75 points.
+That number is the centre of the whole strategy discussion. A perfect stacked partial run is `375`. A perfect one-cycle full-autonomy run is `450`. The gap is `75` points. In other words, stacked partial autonomy already captures `375 / 450 = 83.3%` of the one-cycle full-autonomy score. The premium for taking on the full one-cycle chain is only `20%` over stacked partial. That is a lot of extra system risk for not much extra score.
 
-That is a small gap for a very large jump in complexity.
+The full-run version is a different beast. `600 - 375 = 225`, so full-run full autonomy is `60%` more than stacked partial autonomy. Put the other way round, stacked partial is `62.5%` of full-run full autonomy. That is a real jump, but it also demands at least two complete autonomous cycles in one run, plus berm construction points, plus a hands-free chain that never falls apart. That is very obviously not the June baseline for this team.
 
-### Productivity still matters more than people like to admit
+Travel automation is the big fixed-point prize. It is worth `250` on its own, which means it is `250 / 375 = 66.7%` of the entire stacked partial bundle. Excavation and dump together are `125`, or one-third. Travel is worth twice those two combined. That is why I keep coming back to the same point: if June is the partial-autonomy year, travel is the centre of gravity, not excavation and not dumping.
 
-The fixed-point autonomy story is only part of the run score.
+The penalties sharpen this further. One obstacle-zone contact penalty is `30` points. That is `12%` of travel automation, `8%` of the full stacked partial bundle, `6.7%` of one-cycle full autonomy, and a rather nasty `60%` of dump automation. The travel breadcrumb penalty is `50`, so if you remote-control across the obstacle field first and only then try your hands-free attempt, you have thrown away `20%` of the travel score before the robot has done anything wrong.
 
-The rulebook also gives you:
+There is an even uglier full-autonomy comparison hiding in the rulebook. One-cycle full autonomy can lose up to `90` points from obstacle-zone contacts. `450 - 90 = 360`. That is lower than a perfect stacked partial run at `375`. So a full one-cycle run that "mostly works" but clips enough rocks or craters can score worse than simply doing the three partial attempts cleanly. That is the sort of detail that stops the conversation drifting into theatre.
 
-- berm productivity normalised by robot mass
-- berm productivity normalised by energy
-- arena camera score, with the example values 120 for zero cameras, 60 for one, and 0 for two
+The arena camera score is also worth real maths rather than hand-waving. The example table gives `120` for zero arena cameras, `60` for one camera, and `0` for two cameras. So using one arena camera instead of none costs `60` points. That `60` is `80%` of excavation automation, `120%` of dump automation, `24%` of travel automation, `16%` of the whole stacked partial bundle, and `13.3%` of one-cycle full autonomy.
 
-The productivity terms are formula-based and not capped in the rulebook. In the example scoring table, they dwarf most of the fixed-point items.
+That sounds like a strong argument for zero arena cameras, and in one sense it is. But it is not the whole story. If one arena camera improves the operator's real performance enough to recover more than `60` points elsewhere, then it has paid for itself. Using the rulebook's example productivity subtotal of `560.0`, losing `60` points to one camera means you need roughly `60 / 560.0 = 10.7%` more productivity to break even. Under the same example efficiency assumptions, that is only about `8.3` extra litres of berm volume. Two arena cameras instead of none need about twice that.
 
-That means a team can obsess over autonomy and still lose to a rover that simply moves more regolith, more steadily, with less drama.
+The same logic is useful for the autonomy gap. The difference between perfect stacked partial and one-cycle full autonomy is `75` points. Under the rulebook's example productivity rate, that is about `10.4` extra litres of berm. So if a simpler and more robust strategy lets the robot place roughly another bucketful of useful material with the same efficiency, it can make up the whole autonomy gap without touching one-cycle full autonomy at all.
 
-### Hands-free rules are unforgiving
+The uncapped terms also reward boring engineering in a way that people often underestimate. In the rulebook example, every extra `10,000 cm3`, so every extra `10` litres of berm, is worth:
 
-The Mission Control judge has to be told before each autonomy attempt begins. If the team does not clearly announce the attempt in advance, the score is zero for that attempt.
+```text
+Mass term:   4.4 × (10000 / 15 / 66) = 44.4 points
+Energy term: 1.5 × (10000 / 15 / 36) = 27.8 points
+Total:                                   72.2 points
+```
 
-If a team member touches the control equipment before the autonomy attempt has been declared complete or failed, the score is zero.
+So another `10` litres at the same mass and energy efficiency is worth about `72` points. That is almost the whole gap between stacked partial autonomy and one-cycle full autonomy. It is more than the entire score for excavation automation. It is also more than the one-camera penalty. That is why a reliable construction machine with decent teleop can be surprisingly dangerous on the scoreboard, even if its autonomy story is less glamorous.
 
-That sounds obvious, but it means your software and your operations procedures have to match. If the stack depends on an operator clicking a goal at the wrong moment, the software is not just clumsy. It is risking a hard zero.
+Mass and energy matter in exactly the way the formulas say they do. If you take the same rulebook example and imagine a lighter rover, say `50 kg` instead of `66 kg`, the mass-normalised term jumps from `344.6` to about `455.0`. That is a gain of roughly `110` points from the same berm volume over the same time, simply because the robot is lighter. If the same run used `25 Wh` instead of `36 Wh`, the energy-normalised term jumps from `215.4` to about `310.2`. That is another `95` points. None of that means "build the lightest possible toy and ignore everything else". It does mean the rulebook numerically rewards a machine that is not hauling around dead weight or wasting power for fun.
 
-### Start-zone localisation is legal and important
+The clean strategic conclusion is this. The rulebook does reward autonomy, especially travel autonomy, but the margin between stacked partial autonomy and one-cycle full autonomy is smaller than people assume, and the productivity terms are large enough to swamp that gap if the rover actually moves material well. For June, that points very hard towards a competition strategy built around reliable teleop, reliable travel automation, bounded excavation and dump automation, and a machine that can keep producing rather than trying to land one perfect hero run.
 
-The robot may move within the start zone only to localise before a travel or full-autonomy attempt. This is not a footnote. It is one of the most useful allowances in the rulebook.
+## What "partial autonomy" really means here
 
-The team should lean on it.
+The word "partial" can make this sound looser than it is. The rulebook is not saying "do a bit of autonomy whenever you fancy it". Each autonomy bucket has a specific hands-free boundary.
 
-### Walls are off-limits for autonomy
+For excavation automation, the team may manually position in the excavation zone, but hands-free operation must begin before the mechanism touches the sand. The robot must perform the excavation itself, collect a discernible amount of sand, and the mechanism must be fully out of the sand before the team takes control back. So this is not just "press a button for the scoop". It is a bounded autonomous excavation attempt.
 
-The rulebook is unusually explicit about walls. You cannot use them for mapping, autonomous navigation, or collision avoidance.
+For dump automation, the team may remote-control through the obstacle zone, but before crossing into the construction zone they must declare the hands-free dump attempt. From there, the robot has to align and place a discernible amount of regolith at the berm location by itself. Again, the rulebook is narrower and stricter than the casual phrase "partial autonomy" makes it sound.
 
-That matters twice:
+Travel automation is the most demanding of the partial buckets. The team may only move within the start zone to localise. They must declare hands-free while still in the start zone, and the robot must stay hands-free while crossing the obstacle field and entering the excavation zone. The rulebook also says the judges will lay out the obstacle field to force a slalom route and explicitly says teams must not architect a "point and traverse" solution.
 
-- you cannot architect a wall-based localisation shortcut
-- your software explanation to the judges needs to be clean and honest
+That last bit matters. It means travel automation is not just an action server around `NavigateToPose`. It is a legal and scoring problem as much as a software one. If the system quietly depends on operator nudges, or on a path that only works because the obstacles were friendly that day, it is not robust enough to bank the `250`.
 
-### Beacons and fiducials are allowed
+## What the June strategy should actually be
 
-The rulebook allows a passive fiducial or beacon at the designated start-zone mounting point. This is the cleanest legal global anchor in the whole arena.
+June should be treated as a stacked partial-autonomy competition, not as a dress rehearsal for next year's full autonomy push.
 
-That is why the architecture should treat AprilTag as first-class, not as a side experiment.
+That means the capability order is still the same. First comes robust teleop, because if teleop is brittle then everything else sits on sand. Then comes travel automation, because it is worth the most fixed points and forces the team to solve the hardest navigation problem. After that come excavation and dump automation, which are smaller prizes but still worth having. Full one-cycle autonomy only becomes worth serious attention if the first four stop feeling fragile.
 
-## What the competition strategy should actually be
+That is not a timid plan. It is the plan the rulebook actually pays for.
 
-The June baseline should be stacked partial autonomy, not full-cycle autonomy.
+Over two competition runs, consistency matters even more. Two clean stacked partial runs are worth `750` autonomy points across the event. One perfect one-cycle full-autonomy run followed by one dead run is worth `450`. One perfect full-run autonomy success followed by one dead run is `600`. So even across the event, consistency can beat heroics. That is another reason to keep the June baseline grounded.
 
-That means the target capability set is:
+## Where the current stack really stands
 
-1. reliable teleop
-2. reliable travel automation
-3. reliable excavation automation
-4. reliable dump automation
-5. full-cycle autonomy only if the first four stop being stressful
+The repo is not chaos. It is just carrying two different architectural stories at once, and they have started to drift far enough apart to waste time.
 
-This is not being timid. It is being numerate.
+`main` still carries the older stereo visual-odometry story. Stereo VO is launched. The VO gate still exists. Both EKFs still fuse `/visual_odometry/gated`. RTAB-Map is still wired in. At the same time, Nav2's obstacle path already takes raw `/camera_front/points` directly into the costmaps, and the excavation and deposit actions are still bounded stubs rather than fully realised competition behaviours.
 
-Travel automation alone is worth 250 points. Excavation and dump together are worth 125. A full one-cycle run is only 75 points better than a perfect partial stack.
+The newer research and handoff pages were drifting somewhere more competition-first: wheel odom plus IMU as the continuous local backbone, AprilTag as the main legal global anchor, lighter simulation assets, better readiness checks, and RTAB-Map pushed to the side unless real hardware proved it deserved more. That newer direction makes sense. The trouble is that it ran ahead of the code, the contracts, and the issue board.
 
-Once penalties are factored in, that gap gets even less flattering. A messy one-cycle run can very quickly end up worth little more than a clean partial-autonomy stack.
+So the answer is not "trust the wiki" or "trust `main`". The answer is to stop pretending they already agree. The repo needs one clear baseline, and that baseline should be the June competition stack rather than whichever research branch happened to be interesting at the time.
 
-Over two competition runs, consistency matters even more. Two clean partial-autonomy runs can beat one heroic full-autonomy success and one collapse.
+## Localisation
 
-## Where the current stack stands
+The safest June localisation baseline is still local EKF from wheel odom and IMU, global EKF corrected by `/tag_pose`, and a start-zone AprilTag board or fiducial as the main global anchor. RTAB-Map and visual odometry can stay available, but they should not be the thing the rest of the competition stack needs in order to feel complete.
 
-The repo is not in chaos, but it is arguing with itself.
+This is a bit boring. That is a point in its favour. Boring localises. Boring can be handed over. Boring can be explained to judges without crossing your own wires.
 
-### What `main` currently does
+Visual odometry may still prove useful on real hardware. It might even end up being quite good. The problem is timing. Right now the team does not have the rover in hand, does not have the OAK in hand, and has limited space for real-world testing before June. That is not the moment to make VO the centre of the promise. So the right treatment is simple: keep it available, do not delete it, but do not put it on the critical path either.
 
-On `main`, the active stack still:
+AprilTag needs to be treated as a real subsystem rather than a neat demo. The start-zone fiducial allowance is one of the best gifts in the rulebook, and the team should use it properly. That means a rigid board or bundle if the rules allow it, camera placement chosen with acquisition in mind, a deliberate start-zone localisation routine, outlier rejection before a pose reset is accepted, and a clear operator script. If that gets done properly, it becomes one of the strongest parts of the stack. If it stays casual, it becomes a source of false confidence.
 
-- launches stereo visual odometry
-- gates that VO
-- fuses gated VO into both EKFs
-- feeds raw `/camera_front/points` directly into the Nav2 costmaps
-- uses the stock Nav2 `navigate_to_pose` tree rather than the mission BT shell
-- keeps excavation and dump as action stubs rather than real integrated mechanism control
+## Perception
 
-### What the newer research pages argue for
+Perception is easier to reason about if you stop treating it as one big blob and split it into jobs.
 
-The newer research and handoff pages are pointing toward a different competition-first baseline:
+Operator video is one job. It matters because teleop is still part of the strategy. If the operator view is laggy, unstable, or badly framed, the run quality will suffer long before anyone gets to enjoy an argument about SLAM settings.
 
-- wheel odom and IMU as the continuous local backbone
-- AprilTag as the global anchor
-- RTAB-Map kept for map building or real-hardware experiments
-- lighter simulation assets
-- more explicit readiness and diagnostics
+Positive obstacle handling is another job. Boulders are the easier half of the navigation problem, and the current raw point-cloud path into the Nav2 costmaps is a decent baseline here. That matters because it means the project is not starting from nothing on obstacle avoidance. There is already a working skeleton.
 
-Those pages are directionally useful, but not every part of those branches should be merged wholesale.
+Negative obstacle handling is the awkward job. Craters are not just "low obstacles". They are missing ground. Standard obstacle marking is not naturally good at that. If the rover can avoid boulders but still drives into craters, travel automation is not done. Full stop. This is still the clearest technical hole in the June autonomy stack.
 
-### The real state of affairs
+RTAB-Map still has a place inside perception and localisation, especially once the real camera and rover exist. It can help with mapping, replay analysis, and maybe loop closure on real hardware. What it should not be is the thing the June navigation story quietly leans on. It has not earned that role yet.
 
-The current position is not "the wiki is right and the code is wrong" or vice versa.
+## Planning and navigation
 
-The honest version is:
+Nav2 itself is not the part that worries me most. The bones are fine. What keeps biting the team is everything around it: the heavy world, the awkward rover model, costmap behaviour near real obstacles, crater handling, startup assumptions, and the lack of a small readable supervisor above the navigation stack.
 
-- `main` still carries older experiments that have not been retired
-- the wiki had started to jump ahead to a new baseline without fully documenting the gap
-- the team needed one plain story it could actually build around
+This is why I would not make behaviour trees the first fire to put out. There is already a mission BT shell in the repo, and that is fine, but the team does not need a cathedral of behaviour trees right now. It needs a small competition-first supervisor that can manage travel, excavate, dump, safe stop, and teleop handback without turning every failure into a small detective novel. That can start life as a compact state machine. It does not need to be elegant. It needs to be readable by someone who did not write it.
 
-That is what the recent wiki edits were meant to fix.
+## Teleop, comms, and arena cameras
 
-## Localisation assessment
+The clean target is still robot-video-only teleop. The rulebook scores arena camera usage, not robot camera usage, and it limits the average comms link to `4,000 Kbps` rather than imposing a peak cap. So compressed onboard video is the sane default.
 
-### The safest June baseline
+In practice that means one main driving feed, hardware encoding if possible, and no streaming of raw perception data back to mission control unless there is a very good reason. The OAK-D Pro helps here because it supports onboard encoding. That said, zero arena cameras should be treated as a target rather than a religion. If one arena camera genuinely improves operator performance enough to win back more than `60` points in real construction output, then it has done its job. That decision should come from testing rather than pride.
 
-The safest localisation baseline for June is:
+## Hardware
 
-- local EKF from wheel odom and IMU
-- global EKF corrected by `/tag_pose`
-- AprilTag board or beacon as the main global anchor
-- RTAB-Map kept optional
+The hardware recommendation still holds. Buy one front-facing OAK-D Pro before the `3 April 2026` price rise, choose the standard field of view, and choose fixed focus rather than auto-focus. Fixed focus is the safer choice on a vibrating skid-steer platform, and the standard field of view keeps better pixel density for AprilTags and obstacle detail than the wide version.
 
-There is nothing glamorous about this. That is part of the appeal.
-
-It is easier to explain, easier to hand over, easier to test in short sessions, and far less dependent on simulation looking like a moon yard instead of a beige spreadsheet.
-
-### Why visual odometry should not be the baseline promise
-
-Visual odometry may still prove useful on real hardware. It might. The trouble is that the June plan cannot be built around a "might" that still has not been tested on the real rover and the real camera.
-
-The current simulation evidence, the team's time limits, and the rulebook all point the same way: visual odometry should be treated as an experiment, not as the one thing keeping the navigation stack alive.
-
-### AprilTag is now a serious subsystem
-
-The current AprilTag setup is useful but not yet hardened enough to carry the full burden implied by the strategy.
-
-To make it competition-worthy, the system needs:
-
-- a rigid tag board or bundle if the rules allow it
-- a camera mounting geometry chosen with tag acquisition in mind
-- a start-zone localisation ritual that is scripted and time-boxed
-- gated fusion based on a short window of detections rather than a single noisy hit
-- a clear explanation for the judges
-
-If this is done well, it becomes one of the most valuable parts of the stack. If it is done casually, it becomes a source of false confidence.
-
-## Perception assessment
-
-Perception needs to be split into the jobs that actually matter.
-
-### Robot video for teleop
-
-This is not a side concern. Teleop is still part of the plan, and operator video quality will affect real scoring through berm productivity and general run performance.
-
-The team should aim to run without arena cameras if possible, but that should be tested rather than assumed. A 60-point camera hit may still be worth paying if it improves actual run output enough.
-
-### Positive obstacles
-
-Boulders are the straightforward half of the travel problem. The current raw point-cloud costmap path is a defensible baseline here.
-
-That is why the obstacle-avoidance story is not hopeless. The stack already has a workable positive-obstacle path; it just is not the whole story.
-
-### Negative obstacles
-
-Craters remain the serious gap.
-
-This is the bit that needs to stop being described as "a bit of tuning". It is a real perception problem. Standard obstacle marking is not naturally good at depressions, drop-offs, or missing ground.
-
-If the rover can avoid rocks and still drive into craters, travel automation is not done.
-
-That is the clearest remaining autonomy blocker in the project.
-
-### RTAB-Map in perception
-
-RTAB-Map still has a role, especially once the physical hardware is available. It can help with mapping and analysis. It may even be useful for real-hardware loop closure.
-
-But the project should stop writing as if RTAB-Map must be central to June travel automation. It does not need to be, and that assumption creates more fragility than benefit.
-
-## Planning and navigation assessment
-
-### What is already in decent shape
-
-Nav2 itself is not the weak link here. The repo already has solid Nav2 foundations, raw point-cloud costmaps, and travel primitives that can be built on.
-
-### What still needs work
-
-The work is mostly around:
-
-- the lighter arena and rover model
-- local costmap tuning under the simplified world
-- crater or traversability integration
-- mission supervision above Nav2
-
-### Mission BTs are not the first thing to worry about
-
-The project already has a mission BT shell, but that should not become a distraction.
-
-Right now the team does not need an elegant cathedral of behaviour trees. It needs a small supervisor that can manage travel, excavate, dump, safe stop, and teleop handback without creating new mysteries.
-
-That can start as a compact state machine. It does not need to be pretty. It needs to be understandable.
-
-## Teleop, bandwidth, and arena cameras
-
-The cleanest target is still robot-video-only teleop.
-
-The rulebook limits average bandwidth to 4,000 Kbps and scores arena camera usage, not robot-camera usage. That means compressed onboard video is the sensible path.
-
-The practical implications are:
-
-- use hardware encoding if possible
-- send one primary driving feed, not a fireworks display of raw camera topics
-- keep perception onboard
-- leave comfortable headroom under the average bandwidth limit
-
-The OAK-D Pro helps here because it supports onboard encoding. That said, the right mindset is still practical rather than pious.
-
-The team should aim for zero arena cameras, practise with one, and let test results decide whether the extra 60 points are worth the extra operator pain.
-
-## Hardware assessment
-
-### OAK-D Pro choice
-
-The strongest recommendation remains:
-
-- buy one front-facing OAK-D Pro before the 3 April price increase
-- choose the standard field-of-view model
-- choose fixed focus rather than auto-focus for the rover
-
-The logic is simple:
-
-- fixed focus is safer on a vibrating skid-steer platform
-- standard FOV keeps better pixel density for tags and obstacle detail
-- the Pro version brings active stereo, IR illumination, and onboard encoding
-
-### Second camera
-
-A second camera is useful, but it is not the first purchase to optimise. If budget allows after securing the front Pro, a cheaper rear depth camera is more attractive than a second Pro.
-
-That helps the teleop and shuttle story more than it helps academic neatness.
-
-### LiDAR sponsorship
-
-LiDAR sponsorship is worth chasing, but the competition baseline should not depend on it arriving.
-
-If a LiDAR appears, it becomes an additive branch. It should not be allowed to become the excuse for not finishing the camera-first baseline.
+If budget allows after that, a cheaper rear depth camera is more attractive than a second Pro. That helps shuttle behaviour and teleop recovery more than it helps theoretical neatness. LiDAR sponsorship is still worth chasing, but it should not be allowed to hold the rest of the project hostage. If a sponsor comes through, good. It becomes an additive branch. If not, the June baseline still has to stand up.
 
 ## DepthAI without hardware
 
-The short answer is yes, but only up to a point.
+The short answer is yes, but only up to a point. The team can still get useful work done now: installing `depthai`, building pipelines, sorting out host-side code structure, and using Luxonis record or replay tooling to develop against captured streams. What the team cannot do, honestly, is claim the real device path works before a real OAK device is plugged in.
 
-Based on the current Luxonis docs, you can:
+Luxonis' own docs are quite clear on this. `Device` means a real OAK device, with firmware and pipeline upload going to the hardware. Record and replay are useful stand-ins. They are still stand-ins. That distinction is worth keeping sharp because it stops the project congratulating itself too early.
 
-- install the `depthai` package
-- build and inspect pipelines
-- work on host-side code structure
-- use Luxonis record/replay features to replay recorded source streams
-- use host replay nodes for prerecorded video and metadata
+## Simulation and rover model
 
-What you cannot do honestly without hardware is validate the real device path.
+The Leo-derived rover model has outlived its usefulness here. It carries too much baggage, and it keeps pulling the simulation towards a shape that no longer helps. For June, the better move is a simple four-wheel skid-steer stand-in with the bits that actually matter: footprint, wheelbase, wheel radius, skid-steer behaviour, camera placement, IMU frame, and placeholder mechanism frames. Purdue's public rover model is a good reference for this sort of thing because it is simple in the right places.
 
-Luxonis' Device API is built around connecting to an actual OAK device and uploading a pipeline to it. Their own docs describe `Device` as the representation of an OAK device and explain that creating the device uploads firmware and the pipeline to the hardware. They also document holistic record/replay and replay-video features, which are useful for development without the camera, but those are stand-ins, not substitutes.
+The same argument applies to the arena. The heavy world can stay in the repo as a reference, but it should not be the daily-driver development world. The default world should be lighter, procedural or texture-based on the ground, close enough to the real arena dimensions to stay useful, and stable enough that repeated navigation tests are actually comparable. The team is trying to debug navigation. It does not need a sculpture garden every time Gazebo starts.
 
-So the practical answer is:
+## Contracts
 
-- yes, you can prepare a fair bit of the software without the camera
-- no, you cannot treat that as equivalent to validating the real OAK-D behaviour
+Contracts are one of the quieter problems in the repo, but they matter more than they look. The old contract JSON was far too small for the real system. Worse, it was still enforcing one of the wrong things first. The June baseline needs to lock down the small set of interfaces that actually support teleop, travel automation, excavation automation, and dump automation. Anything else should be treated as experimental until it proves it belongs.
 
-That distinction matters. It means the team can get ahead on integration and replay-driven development now, but it should not kid itself that DepthAI support is "done" before the first real hardware session.
+The biggest contract lessons from this review are simple. The project-facing interfaces need to stay hardware-agnostic. Custom motors do not justify inventing a new top-level drive command when `cmd_vel` already does the job. The OAK's onboard IMU can absolutely be used, but at the project boundary it should still look like `/imu/data_raw`, not a vendor-specific curiosity. Sim and hardware should expose the same outer contract, with adapters doing the ugly work underneath.
 
-## Simulation and rover model assessment
+The updated contract page goes into the full detail. It now matters more than it used to, because async work depends on it.
 
-### Replace Leo
+## Team reality and handover
 
-The current Leo-based wrapper is no longer doing you any favours. It adds complexity and drags the sim toward the wrong shape.
+This matters just as much as the code. Software leadership availability drops sharply from April onwards, then gets squeezed again in late May, with a second internship starting on `15 June 2026`, the day before the competition. Any architecture that depends on one person still holding the whole thing in their head in mid-June is fantasy.
 
-The best move now is to replace it with a simple four-wheel skid-steer stand-in that matches the real rover at the level that matters:
+That is another reason to narrow the stack now. Fewer moving parts. Clearer contracts. A simpler rover model. A lighter default sim. A smaller mission layer. Documentation that people can actually follow without sitting through a private lecture first. If the project is going to survive the handover pressure, it needs to stop being so person-dependent.
 
-- footprint
-- wheelbase
-- wheel radius
-- skid-steer behaviour
-- camera placement
-- IMU and mechanism placeholder frames
+## Recommended work order
 
-Purdue's public rover model is a good pattern here. Their sim uses a straightforward four-wheel skid or diff-drive style robot. That is close enough to borrow from for simulation structure without pretending it is your real rover.
+The cleanest order from here is still to replace the Leo-derived rover with a simple skid-steer stand-in, make the lightweight procedural arena the default, get boulder avoidance stable again in that lighter setup, harden AprilTag into a proper start-zone localisation subsystem, sort out crater or traversability handling, wire the small competition-first supervisor, expand CI contracts to match the agreed baseline, and keep building the handoff pack as the work happens rather than pretending that can all be done in one miserable week near the end.
 
-### Arena simplification
+That order is not flashy. It is honest. The useful thing about honest sequencing is that it usually survives contact with reality better than impressive sequencing.
 
-The heavy arena should stop being the default. Keep it in the repo for reference if you want, but do not make day-to-day development depend on it.
+## Things that would waste time from here
 
-The competition-default world should be:
+A total rewrite would waste time. It would feel clean for about half a day and then start eating weeks. A fresh integration branch from `main` makes sense. Restarting the whole stack does not.
 
-- lightweight
-- procedural or texture-based for the ground
-- close enough to the real arena dimensions to be useful
-- built around stable obstacle layouts for repeatable tests
+Merging the big experimental branches whole would also waste time. Branches like `feat/competition-nav-stack` and the current mission-orchestration branch contain useful material, but they bundle too many ideas together. They should be mined, not merged blind.
 
-The team is trying to debug navigation, not win a polygon competition.
+Treating crater handling like a tuning footnote would waste time too. It is not one. It is one of the main remaining autonomy problems.
 
-## Contracts assessment
-
-The old contracts were too small for the real system.
-
-The interface truth table needed to grow in three directions:
-
-- it needed to include the actual baseline topics and actions that matter
-- it needed to distinguish required from optional experimental interfaces
-- it needed to stop pretending that deferred mission-state topics were a harmless future detail
-
-The practical contract shift is this:
-
-- freeze a small required June baseline
-- keep optional experimental paths clearly marked as optional
-- make mission state visible enough to debug and hand over
-
-The most important contracts to lock are:
-
-- `/imu/data_raw`
-- `/odom`
-- `/camera_front/points`
-- the mono tag-detection camera interface
-- `/odometry/filtered`
-- `/tag_pose`
-- `/odometry/global`
-- `map -> odom`
-- `odom -> base_footprint`
-- `/cmd_vel`
-- `/navigate_to_pose`
-- `/mission/excavate`
-- `/mission/deposit`
-- mission state and autonomy mode topics once the supervisor lands
-
-This is less exciting than adding another clever node, but it is exactly the sort of boring clarity the repo needs.
-
-## Team and handoff reality
-
-This part matters as much as the code.
-
-The software lead's availability drops hard from April onwards, with more pressure again in late May and a second internship beginning on 15 June, just before the competition on 16 and 17 June.
-
-That means the architecture has to be shaped for handover, not just for elegance. Any plan that depends on one person holding the whole thing in their head through June is not a plan.
-
-That is another reason the stack needs to narrow down now:
-
-- fewer moving parts
-- clearer contracts
-- simpler rover model
-- lighter default sim
-- smaller mission supervisor
-- a report and wiki that new contributors can actually follow
-
-## What the team should do next
-
-The best work order from here is:
-
-1. replace the Leo-based rover with a simple four-wheel skid-steer stand-in
-2. switch the default arena to the lighter procedural or texture-based ground world
-3. get boulder avoidance stable again under the lighter setup
-4. harden AprilTag as a proper start-zone localisation subsystem
-5. design and implement the crater or traversability path
-6. wire a small competition-first mission supervisor
-7. expand the CI contracts to match the new baseline
-8. build the handoff pack as you go instead of leaving it for the end
-
-That order is not glamorous, but it is honest.
-
-## Things the team should not do
-
-A few things are especially likely to waste time from here.
-
-### Do not do a total rewrite
-
-A total rewrite will feel therapeutic for a day or two, then it will turn into lost weeks.
-
-A clean new integration branch from `main` makes sense. Starting the whole software stack again does not.
-
-### Do not merge the big experimental branches whole
-
-Branches like `feat/competition-nav-stack` and the mission-orchestration branch contain useful work, but they bundle too many ideas at once.
-
-Use them as donor branches. Cherry-pick or reimplement the parts you actually want.
-
-### Do not treat crater handling as a minor tuning task
-
-It is not. It is one of the main remaining problems.
-
-### Do not let the report become the project
-
-This report should support implementation. It should not replace it.
+There is one more trap worth saying out loud. This document itself can become a time sink if people admire it instead of acting on it. If it does not help implementation, it has failed.
 
 ## Open risks
 
-A few risks are still unresolved even after the architecture is narrowed down.
+Even with the architecture cut down, a few real risks remain. Real sand may expose wheel-slip or camera-noise behaviour the sim hides. AprilTag performance will depend heavily on the real mounting and board design. Crater handling may take longer than anyone wants. Teleop may still end up wanting one arena camera in practice. The real rover build schedule may limit what can be tested in May.
 
-- real sand may expose wheel slip or camera-noise behaviour that sim does not show
-- AprilTag detectability depends heavily on real camera mounting and board design
-- crater handling may take more time than hoped
-- teleop usability may still force one arena camera in practice
-- the real rover build schedule may constrain what can be tested in May
-
-These are not reasons to panic. They are reasons to stop pretending the project has infinite slack.
+None of that means the project is dead. It just means the slack is not infinite, so the team cannot keep reopening settled decisions every few days because full autonomy sounds more exciting in the abstract.
 
 ## Final position
 
-The project should now be treated as a competition-delivery exercise rather than a broad architecture exploration.
+The project should now be treated as a competition-delivery job rather than an open-ended architecture exercise.
 
-The baseline is:
+The June baseline is robust teleop, travel automation, excavation automation, dump automation, AprilTag-first global anchoring, wheel odom plus IMU for continuous motion, a simple skid-steer rover model, a lightweight default arena, and RTAB-Map kept optional. Full autonomy is a next-year target unless it suddenly stops looking risky enough to deserve promotion, and there is no obvious reason to expect that in time for June.
 
-- robust teleop
-- travel automation
-- excavation automation
-- dump automation
-- AprilTag-first global anchoring
-- wheel odom and IMU for continuous motion
-- simple skid-steer rover model
-- lightweight default arena
-- RTAB-Map optional
-- full-cycle autonomy as a stretch branch
-
-That is not a small amount of work. It is just a survivable amount.
+That is still a lot of work. It just is not ridiculous. If the team sticks to this cut, June is still very much alive. If it keeps drifting back into full-autonomy daydreaming every few days, it will get lost.
 
 ## Useful links
 

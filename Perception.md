@@ -24,11 +24,11 @@ The perception stack therefore has to work off:
 The perception baseline for June is intentionally plain:
 
 - **front depth point cloud** for live obstacle observations
-- **front mono image** for AprilTag detection
-- **robot-mounted video** for teleop
+- **front RGB image** for AprilTag detection and operator video
+- **robot-mounted compressed video** for teleop
 - **optional RTAB-Map** as a map-building and analysis tool, not a competition-critical dependency
 
-That is enough to build a credible June stack if the execution is clean.
+That is enough to build a credible June stack if the execution is clean. The hardware may be stereo underneath. The software contract does not need to be.
 
 ## Current repo divergence
 
@@ -37,6 +37,7 @@ The code on `main` still reflects an older experimental split:
 - stereo visual odometry is still active in localisation
 - a `hazard_detection` path still exists in the codebase
 - Nav2 costmaps currently consume raw `/camera_front/points` rather than the hazard topic
+- the sim robot still carries left and right mono cameras from the older stereo-first setup
 
 So the live code is not yet the same thing as the agreed baseline. That is a documentation and integration problem, not proof that the baseline is wrong.
 
@@ -87,7 +88,8 @@ What it should not be allowed to do is hold the whole June plan hostage.
 The OAK-D Pro is attractive here for practical reasons:
 
 - active stereo helps depth on low-texture surfaces
-- the mono sensors are useful for tag work
+- the RGB camera is good enough to be the default AprilTag path in the June baseline
+- the mono sensors are still there if later testing shows they genuinely improve tag detection
 - onboard encoding helps the teleop bandwidth story
 - onboard compute can help later if you want a lightweight onboard detector
 
@@ -101,9 +103,11 @@ That means:
 
 - prefer a rigid tag board or bundle over a lone tag if the rules allow it
 - place the camera so the board is visible from a sensible start-zone routine
-- detect from a mono stream with enough resolution to matter
+- detect from the front RGB stream at a resolution that is actually worth using; `1280x720` at `10-15 Hz` is a sensible starting point
 - gather a short window of detections and reject outliers
 - fuse only when the measurement is stable enough to earn trust
+
+If later tests show the mono stream is clearly better, swap the detector input and move on. That is a sensor-choice tweak, not an architecture crisis.
 
 A sloppy tag setup will look fine in diagrams and dreadful in reality.
 
@@ -115,6 +119,8 @@ The active perception path for June should be easy to explain:
 - AprilTag into the global EKF for start-zone anchoring
 - operator video encoded onboard and streamed within the comms budget
 - RTAB-Map optional and non-blocking
+
+In sim, the honest way to represent that is one generic front RGB-D sensor path with roughly the right field of view and rates. We do not need a vendor-themed depth camera costume just to test software behaviour.
 
 If a perception component cannot justify its place in that story, it should probably move to the experimental branch rather than the baseline.
 

@@ -27,8 +27,7 @@ flowchart LR
     subgraph Sensors["Sensors"]
         IMU[IMU]
         Encoders[Wheel encoders]
-        FrontDepth[Front depth camera]
-        FrontMono[Front mono camera]
+        FrontRGBD[Front RGB-D camera]
     end
 
     subgraph Localisation["Localisation"]
@@ -61,10 +60,10 @@ flowchart LR
     IMU -->|/imu/data_raw| EKFGlobal
     TagPose -->|/tag_pose| EKFGlobal
 
-    FrontMono -->|mono image| AprilTag
+    FrontRGBD -->|/camera_front/image + camera_info| AprilTag
     AprilTag -->|tag TF| TagPose
 
-    FrontDepth -->|/camera_front/points| RawPoints
+    FrontRGBD -->|/camera_front/points| RawPoints
     RawPoints -->|obstacle observations| Nav2
     Traversability -->|optional negative obstacle layer| Nav2
 
@@ -75,7 +74,7 @@ flowchart LR
     Mission -->|travel goals| Nav2
     Mission -->|mechanism goals| Mechanisms
 
-    FrontDepth -->|RGB-D streams| RTABMap
+    FrontRGBD -->|RGB-D streams| RTABMap
     EKFLocal -->|fused odom| RTABMap
 ```
 
@@ -92,9 +91,12 @@ That drives the software shape:
 
 - Wheel odom + IMU are the continuous local motion backbone.
 - AprilTag is the primary global anchor.
+- The front camera is treated as one RGB-D sensor in the baseline, with AprilTag running from the front RGB path by default.
 - RTAB-Map is retained as an optional mapper and real-hardware experiment, not the one thing holding the whole stack together.
 - Nav2 should work from live depth observations even if SLAM is disabled.
 - State management can begin as a small, auditable supervisor rather than a huge full-cycle behaviour tree.
+
+In sim, that does not mean we need an OAK-D impersonation act. A generic front RGB-D sensor with roughly the right mount, field of view, range, and rates is enough, as long as it publishes the same project-facing topics as the real hardware.
 
 ## Frame ownership
 
@@ -121,6 +123,7 @@ The important mismatches are:
 - `main` still launches stereo visual odometry and fuses gated `/visual_odometry` into both EKFs.
 - `main` still uses the stock Nav2 `navigate_to_pose` behaviour tree, not the mission BT shell.
 - `main` feeds raw `/camera_front/points` directly into the costmaps, while the older hazard pipeline still exists in the codebase but is not the active path.
+- the sim description still carries extra left and right mono camera paths from the older stereo-heavy experiment
 - Mission action contracts exist, but the full mission supervisor is still only partially wired.
 
 None of that means the architecture is wrong. It just means the code and the wiki have not caught up with one another.

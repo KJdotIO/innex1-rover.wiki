@@ -45,7 +45,11 @@ This section is our interface contract: what data each sensor provides to the re
 
 ### IMU
 
-The IMU should publish `sensor_msgs/msg/Imu` at high frequency (100Hz or higher). We utilise the onboard **BNO085/086** IMU from the primary (front) depth camera. This provides orientation, angular velocity, linear acceleration, and covariances. We treat IMU orientation and angular velocity as high-value signals because they remain useful even when wheels slip and the terrain is inconsistent. The IMU is also crucial for detecting pitch and roll hazards when the rover approaches crater edges.
+The IMU should publish `sensor_msgs/msg/Imu` at high frequency. The front OAK-D Pro has a built-in **BNO085/086**-class IMU, and at the ROS boundary we should treat it like any other IMU: publish on `/imu/data_raw`, keep the frame and timestamps clean, and let the rest of the stack stay camera-agnostic.
+
+That gives us orientation, angular velocity, linear acceleration, and covariances in the usual ROS shape. In practice, angular velocity and short-horizon orientation are the bits we care about most because they stay useful when wheel slip gets creative. The same IMU also helps with pitch and roll awareness near crater edges.
+
+One thing we should not do is lean on magnetic heading just because the hardware can produce it. The rulebook constraints and the real environment both push us toward accel-and-gyro-first use.
 
 
 ### Encoders (wheel odometry)
@@ -60,6 +64,8 @@ If you want the short version: wheel odometry is locally smooth but drifts, IMU 
 ### Depth cameras (terrain sensing)
 
 We want depth primarily because we care about terrain: boulders (positive obstacles) and craters (negative obstacles).
+
+For June, the stable software view of the front camera is simple: one RGB-D sensor that gives us an RGB image, camera info, and a depth product. The hardware happens to be stereo underneath. The contract does not need to be.
 
 Depth cameras usually produce depth images and/or point clouds. In practice, point clouds are often the most directly useful output for navigation-style pipelines because they represent 3D structure in a single stream.
 
@@ -79,6 +85,8 @@ Active projection isn't magic and it has its own failure modes (strong sunlight,
 
 **Luxonis OAK-D Pro** is the finalised choice for the perception stack. The active code path currently uses the front camera topics.
 
+In sim, we do not need to fake every last OAK detail. A generic RGB-D sensor with roughly the right mount, field of view, depth range, and rate is good enough for software testing, provided it publishes the same project-facing topics as the real hardware.
+
 **Orbbec Gemini 435Le** was a primary candidate. It features a 100mm baseline and active IR stereo. While robust, the Luxonis ecosystem was preferred for its integrated spatial AI capabilities and sponsorship availability.
 
 **Intel RealSense (D455)** was our secondary/backup option. It has a 95mm baseline and global shutter sensors. While the software support is excellent, it lacks a native IP rating and the industrial connectivity of the other variants.
@@ -92,7 +100,7 @@ Early in the design phase, both a rotating mast and dual-fixed camera concepts w
 
 ### Hardware integration
 
-Due to the extreme vibration of the skid-steer chassis, we utilise **screw-locking USB-C cables** for the OAK-D Pro units. The cameras feature dedicated mounting points for these cables, ensuring the connection remains physically secure throughout the mission.
+Due to the vibration on a skid-steer chassis, we plan to use **screw-locking USB-C cables** for the OAK-D Pro units. The cameras have dedicated mounting points for these cables, which is exactly the sort of boring practical detail that saves you from a very stupid failure later.
 
 
 ### What SLAM needs from depth cameras
@@ -128,20 +136,30 @@ The intended principle is:
 - Depth should be fast enough that obstacles don't jump between updates, but not so fast that we overload compute/network.
 - If we can't keep up, we would rather drop samples than queue them and act on stale data. This is exactly what sensor-style QoS is designed around.
 
+For the June baseline, the rough starting point is:
+
+- IMU at `50 Hz` or higher, with `100 Hz` still preferred on hardware
+- wheel odom at `20-50 Hz`
+- front RGB for AprilTag and operator view at `10-15 Hz`
+- front depth image or point cloud at `10-15 Hz`
+
+That is not the final tuning. It is the starting point that keeps the stack believable on modest compute.
+
 
 ## Sensor interface map
 
-The topic names here are placeholders we can standardise later, but the shape is what matters: publish standard message types, include frames, and keep rates/QoS sensible.
+These are the project-facing topics we should build around. Sim adapters and hardware drivers can do whatever translation they need behind the scenes, but the rest of the robot should see this shape.
 
 | Sensor/output          | Node (example)     | Topic (current path)           | Message type                 | Rate (Hz) | QoS (starting point)            |
 |-----------------------|--------------------|--------------------------------|------------------------------|----------:|---------------------------------|
-| IMU                   | `imu_driver`       | `/imu/data_raw`                | `sensor_msgs/Imu`            |   100–200 | SensorDataQoS (best effort)     |
-| Encoders → wheel odom | `wheel_odometry`   | `/odom`                        | `nav_msgs/Odometry`          |    20–100 | SensorDataQoS (best effort)     |
-| Front RGB             | camera driver      | `/camera_front/image`          | `sensor_msgs/Image`          |     10–30 | SensorDataQoS (best effort)     |
-| Front depth image     | camera driver      | `/camera_front/depth_image`    | `sensor_msgs/Image`          |     10–30 | SensorDataQoS (best effort)     |
-| Front camera info     | camera driver      | `/camera_front/camera_info`    | `sensor_msgs/CameraInfo`     |     10–30 | SensorDataQoS (best effort)     |
-| Front depth points    | camera driver      | `/camera_front/points`         | `sensor_msgs/PointCloud2`    |      5–15 | SensorDataQoS (best effort)     |
-| Hazard cloud          | `hazard_detection` | `/hazards/front`               | `sensor_msgs/PointCloud2`    |      5–10 | SensorDataQoS (best effort)     |
+| IMU                   | `imu_driver`       | `/imu/data_raw`                | `sensor_msgs/Imu`            |    50–200 | SensorDataQoS (best effort)     |
+| Encoders → wheel odom | `wheel_odometry`   | `/odom`                        | `nav_msgs/Odometry`          |     20–50 | SensorDataQoS (best effort)     |
+| Front RGB             | camera driver      | `/camera_front/image`          | `sensor_msgs/Image`          |     10–15 | SensorDataQoS (best effort)     |
+| Front depth image     | camera driver      | `/camera_front/depth_image`    | `sensor_msgs/Image`          |     10–15 | SensorDataQoS (best effort)     |
+| Front camera info     | camera driver      | `/camera_front/camera_info`    | `sensor_msgs/CameraInfo`     |     10–15 | SensorDataQoS (best effort)     |
+| Front depth points    | camera driver      | `/camera_front/points`         | `sensor_msgs/PointCloud2`    |     10–15 | SensorDataQoS (best effort)     |
+
+If we compress the operator feed, that should sit on top of `/camera_front/image` as a transport choice. It should not become a new perception contract just because the network link is annoying.
 
 
 ## Further reading

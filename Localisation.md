@@ -76,6 +76,8 @@ The practical use is simple:
 
 It should be treated as a deliberate localisation event, not as an always-on magical truth source.
 
+For June, the default detector input should be the front RGB image and matching camera info. If later testing shows the OAK mono stream is materially better for tag detection, we can swap that detector input without changing the rest of the localisation contract.
+
 ### RTAB-Map
 
 RTAB-Map stays in the toolbox, but it is not the thing the June baseline lives or dies on.
@@ -103,6 +105,8 @@ That means localisation needs a very plain startup ritual:
 5. Declare autonomy only once the pose is good enough.
 
 This should be scripted, timed, and boring. If it feels improvised, it is not ready.
+
+The camera profile for that routine should be chosen for reliability rather than vanity. Front RGB around `1280x720` at `10-15 Hz` is a sensible starting point. Cranking the resolution because it looks impressive on paper is usually just a good way to waste compute.
 
 ## Data expectations
 
