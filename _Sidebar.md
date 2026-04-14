@@ -16,7 +16,12 @@
 - [[Extended Kalman Filtering Algorithm (EKF)]]
 - [[Planning]]
 - [[Control]]
+- [[Drivetrain|Control]]
 - [[StateManagement]]
+
+### Mission
+- [[Mission-runtime-and-readiness]]
+- [[Autonomy-cycle-walkthrough]]
 
 ### Operations
 - [[Operations]]

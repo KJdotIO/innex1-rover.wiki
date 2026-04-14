@@ -42,6 +42,17 @@ Planning does not own:
 - mechanism control
 - judge callouts or autonomy scoring logic
 
+## Safety layers in the velocity pipeline
+
+Nav2's velocity output passes through two safety layers before reaching the drivetrain:
+
+1. **Collision monitor** — Nav2's built-in last-resort velocity filter. Configured with stop and slowdown polygons fed by front camera, rear camera, and lidar point clouds. Remaps `/cmd_vel` → `/cmd_vel_safe`.
+2. **Velocity gate** — zeros velocity when the drivetrain is faulted, E-stopped, or motion is inhibited. Remaps `/cmd_vel_safe` → `/cmd_vel_gated`.
+
+## Localisation readiness gate
+
+`navigate_to_pose_gate` sits between the mission manager and Nav2's `/navigate_to_pose` action. It rejects travel goals unless start-zone localisation is confirmed ready (based on `LocalisationStartZoneStatus`). The mission manager sends goals to `/navigate_to_pose_gate`, which forwards accepted goals to Nav2's `/navigate_to_pose` internally.
+
 ## Costmaps and the current reality
 
 Nav2 does not drive on aspiration. It drives on costmaps.
@@ -110,17 +121,17 @@ Planning recoveries should be:
 
 If Nav2 spends the run spinning, backing up, and clearing costmaps, the mission supervisor should end the attempt rather than pretending that this counts as robustness.
 
-## Current repo divergence
+## Current repo state
 
-The repo on `main` still uses the stock Nav2 `navigate_to_pose` behaviour tree. The mission BT shell exists, but it is not the active default.
+The planning stack on `main` now includes:
 
-So the planning stack today is best described as:
+- Nav2 foundations with tuned costmap inflation (increased `inflation_radius`, decreased `cost_scaling_factor`, increased SmacPlanner `cost_penalty`)
+- Active obstacle costmaps from raw front depth
+- Collision monitor as the last cmd_vel safety layer
+- `navigate_to_pose_gate` for localisation readiness gating
+- `mission_manager` driving the shuttle-cycle FSM with bounded retries
 
-- solid Nav2 foundations
-- active obstacle costmaps from raw front depth
-- mission orchestration still in transition
-
-That is not a disaster. It just means the next work should be focused and not romantic.
+The remaining gap is a live crater-hazard or traversability feed wired into Nav2.
 
 ## What matters next
 

@@ -31,11 +31,9 @@ flowchart LR
     end
 
     subgraph Localisation["Localisation"]
-        EKFLocal[Local EKF odom->base_footprint]
+        EKFLocal[Local EKF odom→base_footprint]
         AprilTag[apriltag_ros]
-        TagPose[Tag pose publisher]
-        EKFGlobal[Global EKF map->odom]
-        RTABMap[RTAB-Map experimental map builder]
+        RTABMap[RTAB-Map SLAM map→odom]
     end
 
     subgraph Perception["Perception"]
@@ -45,37 +43,40 @@ flowchart LR
 
     subgraph Planning["Planning"]
         Nav2[Nav2 planner and controller]
-        Mission[Mission supervisor]
+        NavGate[navigate_to_pose_gate]
+        Mission[Mission manager]
     end
 
     subgraph Control["Control"]
-        Drive[Drive control]
-        Mechanisms[Excavate and deposit actions]
+        ColMon[Collision monitor]
+        VelGate[Velocity gate]
+        DriveBridge[Drivetrain bridge Sabertooth serial]
+        DepBridge[Deposition bridge Cytron GPIO]
     end
 
     Encoders -->|/odom| EKFLocal
     IMU -->|/imu/data_raw| EKFLocal
 
-    Encoders -->|/odom| EKFGlobal
-    IMU -->|/imu/data_raw| EKFGlobal
-    TagPose -->|/tag_pose| EKFGlobal
-
     FrontRGBD -->|/camera_front/image + camera_info| AprilTag
-    AprilTag -->|tag TF| TagPose
+    AprilTag -->|tag TF| RTABMap
 
     FrontRGBD -->|/camera_front/points| RawPoints
     RawPoints -->|obstacle observations| Nav2
     Traversability -->|optional negative obstacle layer| Nav2
 
-    EKFLocal -->|/odometry/filtered| Nav2
-    EKFGlobal -->|map->odom correction| Nav2
-    Nav2 -->|/cmd_vel| Drive
-
-    Mission -->|travel goals| Nav2
-    Mission -->|mechanism goals| Mechanisms
+    EKFLocal -->|/odometry/local| Nav2
+    RTABMap -->|map→odom TF| Nav2
 
     FrontRGBD -->|RGB-D streams| RTABMap
     EKFLocal -->|fused odom| RTABMap
+
+    Mission -->|travel goals| NavGate
+    NavGate -->|gated goals| Nav2
+    Mission -->|mechanism goals| DepBridge
+
+    Nav2 -->|/cmd_vel| ColMon
+    ColMon -->|/cmd_vel_safe| VelGate
+    VelGate -->|/cmd_vel_gated| DriveBridge
 ```
 
 ## June 2026 competition baseline
@@ -92,7 +93,7 @@ That drives the software shape:
 - Wheel odom + IMU are the continuous local motion backbone.
 - AprilTag is the primary global anchor.
 - The front camera is treated as one RGB-D sensor in the baseline, with AprilTag running from the front RGB path by default.
-- RTAB-Map is retained as an optional mapper and real-hardware experiment, not the one thing holding the whole stack together.
+- RTAB-Map now owns the `map→odom` transform and handles global correction via AprilTag landmarks, replacing the former global EKF.
 - Nav2 should work from live depth observations even if SLAM is disabled.
 - State management can begin as a small, auditable supervisor rather than a huge full-cycle behaviour tree.
 
@@ -102,31 +103,34 @@ In sim, that does not mean we need an OAK-D impersonation act. A generic front R
 
 ```mermaid
 flowchart TD
-    Map[map frame] -->|global EKF| Odom[odom frame]
+    Map[map frame] -->|RTAB-Map SLAM| Odom[odom frame]
     Odom -->|local EKF| BaseFootprint[base_footprint]
     BaseFootprint -->|static transform| BaseLink[base_link]
 ```
 
 The important bit is ownership:
 
-- `map -> odom` belongs to the global EKF.
+- `map -> odom` belongs to RTAB-Map SLAM (the global EKF was removed).
 - `odom -> base_footprint` belongs to the local EKF.
 - `base_footprint -> base_link` and sensor frames belong to the URDF.
-- RTAB-Map does not own any competition-critical TF transform in the baseline design.
 
 ## Current repo divergence
 
-The repo on `main` is not fully aligned with the baseline above.
+The repo on `main` has converged significantly with the baseline above. The important updates are:
 
-The important mismatches are:
+- The global EKF has been removed. RTAB-Map SLAM now owns `map→odom`, while the local EKF provides `odom→base_footprint` via `/odometry/local`.
+- `mission_manager` implements a shuttle-cycle FSM with bounded retries (`max_nav_retries`, `max_excavation_retries`, `max_deposition_retries`), cycle limits (`max_shuttle_cycles`), and safety gating (E-stop + `motion_inhibit`).
+- `navigate_to_pose_gate` gates travel goals behind localisation readiness before forwarding to Nav2.
+- `drivetrain_bridge` (in `lunabot_drivetrain`) converts `cmd_vel` to Sabertooth 2x32 packetized serial, with encoder stall detection and E-stop recovery.
+- `velocity_gate` zeros `cmd_vel` when the drivetrain is faulted or motion is inhibited.
+- `collision_monitor` sits between Nav2's `/cmd_vel` output and the drivetrain chain as the last safety layer.
+- `deposition_bridge` (in `lunabot_control`) drives Cytron MDD10A linear actuators via Jetson GPIO for the dump sequence.
 
-- `main` still launches stereo visual odometry and fuses gated `/visual_odometry` into both EKFs.
-- `main` still uses the stock Nav2 `navigate_to_pose` behaviour tree, not the mission BT shell.
-- `main` feeds raw `/camera_front/points` directly into the costmaps, while the older hazard pipeline still exists in the codebase but is not the active path.
-- the sim description still carries extra left and right mono camera paths from the older stereo-heavy experiment
-- Mission action contracts exist, but the full mission supervisor is still only partially wired.
+Remaining gaps:
 
-None of that means the architecture is wrong. It just means the code and the wiki have not caught up with one another.
+- `main` feeds raw `/camera_front/points` directly into the costmaps; the older hazard pipeline still exists but is not the active path.
+- The sim description still carries extra left and right mono camera paths from the older stereo-heavy experiment.
+- A live crater-hazard feed on `main` is not yet wired into Nav2.
 
 ## What matters most now
 

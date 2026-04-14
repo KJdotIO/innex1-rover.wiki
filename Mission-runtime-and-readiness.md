@@ -6,7 +6,7 @@ This page describes how the rover should behave once the contracts are in place.
 
 It is not the same thing as [Contracts](Contracts). The contracts page answers "what must exist". This page answers "how the rover should decide whether it can start, what it is doing now, and how it hands back when something goes wrong".
 
-Right now the repo has parts of this story, but not the whole thing. Nav2 is live. Localisation is live. The excavation and deposition action contracts exist. What is still missing is the small layer that turns those pieces into a coherent bounded-attempt runtime.
+The repo now has most of this story implemented. Nav2 is live. Localisation is live (local EKF + RTAB-Map). The mission manager implements a shuttle-cycle FSM with bounded retries, cycle limits, and safety gating. The deposition bridge serves real hardware dump sequences. The `navigate_to_pose_gate` gates travel goals behind localisation readiness.
 
 ## The basic split
 
@@ -20,29 +20,28 @@ If those three things get muddled together, the rover becomes harder to reason a
 
 ## Current truth on `main`
 
-The current stack is closer to a navigation-capable platform than a mission-capable one.
+The stack is now mission-capable with the following pieces in place:
 
-What is already there:
+What is implemented:
 
-- Nav2 bring-up
-- AprilTag-based global correction
-- local and global EKF split
-- blank map server
-- excavation and deposition action definitions
-- a stub action server for those mechanism actions
+- Nav2 bring-up with tuned costmap inflation
+- Local EKF + RTAB-Map SLAM localisation (global EKF removed)
+- AprilTag landmark-based global correction via RTAB-Map
+- Blank map server
+- **`mission_manager`** — shuttle-cycle FSM with bounded retries (`max_nav_retries` 2, `max_excavation_retries` 1, `max_deposition_retries` 1), cycle limits (`max_shuttle_cycles` 10), and safety gating (E-stop + motion_inhibit). Uses `MissionTimer` to gate whether another cycle fits the 1200-second mission budget.
+- **`navigate_to_pose_gate`** — localisation readiness gate before Nav2 travel goals
+- **`deposition_bridge`** — real hardware mechanism bridge (Cytron MDD10A GPIO linear actuators) serving `/mission/deposit`
+- **`drivetrain_bridge`** — Sabertooth 2x32 packetized serial motor bridge with encoder stall detection and E-stop recovery
+- **`velocity_gate`** — zeros cmd_vel when drivetrain is faulted or inhibited
+- **Collision monitor** — last-resort velocity safety layer between Nav2 and the drivetrain chain
 
-What is not really there yet:
+What is not yet there:
 
-- a mission supervisor
-- a real readiness gate
-- mission-state topics
-- a real mechanism bridge
-- a dry-run harness for bounded attempts
-- a live crater-hazard feed on `main` that is actually wired into Nav2
+- Mission-state summary topics (`/mission/state`, `/mission/cycle_count`, etc.) published as ROS topics
+- A dry-run harness for bounded attempts
+- A live crater-hazard feed on `main` wired into Nav2
 
-The current mission BT is still a shell. It has an `AlwaysSuccess` readiness placeholder and a note where mission branches should go. Nav2 is also still configured to use the stock upstream BT, not the repo BT. That means the repo has the beginnings of a mission runtime, but not a live one.
-
-Perception is the awkward bit here. The package docs still talk as if a crater-hazard node is part of the current runtime, and there has been feature work in that direction, but `main` does not currently launch a contracted crater-hazard pipeline. So this page treats crater-aware navigation as a direction the runtime should support, not as something the `main` branch can already claim cleanly.
+Perception remains the gap. `main` does not currently launch a contracted crater-hazard pipeline, so crater-aware navigation is still a direction the runtime should support, not something it can claim cleanly.
 
 ## Design principles
 
@@ -243,9 +242,9 @@ That sequence is deliberately unglamorous. It is also the sequence most likely t
 
 ## What this page is not
 
-This page is not a promise that the full mission runtime is already implemented.
+This page is not a claim that the mission runtime is complete. The core FSM, safety gating, bounded retries, and hardware bridges are implemented. What remains is publishing mission-state topics, adding evidence capture, and wiring crater-aware navigation.
 
-It is a design note for how the rover should be structured so that:
+The design principles here should continue to guide extensions so that:
 
 - the contracts page stays clean
 - the runtime stays readable

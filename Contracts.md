@@ -67,8 +67,7 @@ The current preflight configuration treats the front point cloud as additive rat
 
 | Interface | Type | Current role | Readiness use |
 |-----------|------|--------------|---------------|
-| `/odometry/local` | `nav_msgs/msg/Odometry` | Local fused odometry | Required |
-| `/odometry/global` | `nav_msgs/msg/Odometry` | Global fused odometry | Should become required for global attempts |
+| `/odometry/local` | `nav_msgs/msg/Odometry` | Local fused odometry (local EKF) | Required |
 | `/tag_pose` | `geometry_msgs/msg/PoseWithCovarianceStamped` | AprilTag-derived global correction input | Required when a global anchor is part of the attempt |
 | `/map` | `nav_msgs/msg/OccupancyGrid` | Blank global map from map server | Required |
 
@@ -83,13 +82,27 @@ If either of those still appears in docs or tooling, that is drift, not a second
 
 | Interface | Type | Current role | Readiness use |
 |-----------|------|--------------|---------------|
-| `/cmd_vel` | `geometry_msgs/msg/Twist` | Final drive command seen by the robot base | Required |
+| `/cmd_vel` | `geometry_msgs/msg/Twist` | Nav2 velocity output | Required |
+| `/cmd_vel_safe` | `geometry_msgs/msg/Twist` | Collision monitor output | Required |
+| `/cmd_vel_gated` | `geometry_msgs/msg/Twist` | Velocity gate output (final command to drivetrain bridge) | Required |
 | `/navigate_to_pose` | `nav2_msgs/action/NavigateToPose` | Travel action owned by Nav2 | Required |
+| `/navigate_to_pose_gate` | `nav2_msgs/action/NavigateToPose` | Localisation-gated travel action (used by mission_manager) | Required for autonomous attempts |
 | `/mission/excavate` | `lunabot_interfaces/action/Excavate` | Excavation action contract | Required for excavation attempts |
-| `/mission/deposit` | `lunabot_interfaces/action/Deposit` | Deposition action contract | Required for deposit attempts |
+| `/mission/deposit` | `lunabot_interfaces/action/Deposit` | Deposition action contract (served by deposition_bridge) | Required for deposit attempts |
 | `/joint_states` | `sensor_msgs/msg/JointState` | Robot model state feed | Useful and expected, but not currently checked in preflight |
 
-The excavation and deposition actions already have sensible shapes. The current problem is not the action definitions. The current problem is that the live implementation is still a stub.
+### Drivetrain telemetry
+
+| Interface | Type | Current role | Readiness use |
+|-----------|------|--------------|---------------|
+| `/drivetrain/status` | `lunabot_interfaces/msg/DrivetrainStatus` | Drivetrain state, fault code, E-stop, motion inhibit | Required |
+| `/drivetrain/telemetry` | `lunabot_interfaces/msg/DrivetrainTelemetry` | Wheel velocities, encoder ticks, controller health | Useful |
+| `/odom_wheels` | `nav_msgs/msg/Odometry` | Wheel-derived odometry from drivetrain bridge | Useful |
+| `/joint_states_wheels` | `sensor_msgs/msg/JointState` | Wheel joint state for robot_state_publisher | Useful |
+| `/safety/estop` | `std_msgs/msg/Bool` | Emergency stop signal | Required |
+| `/safety/motion_inhibit` | `std_msgs/msg/Bool` | Motion inhibit (latched) | Required |
+
+The deposition action is now served by a real hardware bridge (`deposition_bridge`) driving Cytron MDD10A linear actuators via Jetson GPIO.
 
 ## TF ownership
 
@@ -97,7 +110,7 @@ These links should each have one owner.
 
 | Link | Owner |
 |------|-------|
-| `map -> odom` | global EKF |
+| `map -> odom` | RTAB-Map SLAM |
 | `odom -> base_footprint` | local EKF |
 | `base_footprint -> base_link` | URDF + `robot_state_publisher` |
 | `base_link -> ouster_link` | URDF + `robot_state_publisher` |
@@ -135,18 +148,23 @@ The current default navigation bring-up still assumes:
 
 Those are current facts, not design ideals.
 
+## Now implemented (moved from former "not yet contracted")
+
+- **`mission_manager`** — shuttle-cycle FSM with bounded retries, cycle limits, and safety gating. Sends goals to `/navigate_to_pose_gate`, `/mission/excavate`, and `/mission/deposit`.
+- **`navigate_to_pose_gate`** — localisation readiness gate before Nav2 travel goals.
+- **`drivetrain_bridge`** — real hardware-facing motor bridge (Sabertooth 2x32 packetized serial).
+- **`deposition_bridge`** — real hardware-facing mechanism bridge (Cytron MDD10A GPIO for linear actuators).
+- **`velocity_gate`** — safety gate between collision monitor and drivetrain bridge.
+
 ## Not yet contracted
 
 These surfaces are important, but they should not be described here as if they already exist in stable form.
 
-- `/mission/state`
+- `/mission/state` as a structured summary topic
 - `/mission/autonomy_mode`
 - `/mission/time_remaining_s`
 - `/mission/cycle_count`
 - `/mission/last_failure_reason`
-- a proper readiness service
-- a real mission supervisor node
-- a real hardware-facing mechanism bridge
 - a hardware bring-up profile that matches the current sim contract cleanly
 - a live crater-hazard feed such as `/crater_hazards/points`
 - a debug crater-hazard grid such as `/crater_hazards/grid`
@@ -158,13 +176,11 @@ Those belong in the runtime design page until they are real.
 This is the short list that matters most right now.
 
 - The JSON contract file is still too small compared with the actual stack.
-- Preflight is closer to reality than the contract JSON.
 - `doctor.py` still trails the live graph.
 - `lunabot_perception/README.md` still describes a hazard node that is not present on `main`.
-- the repo BT exists, but Nav2 still points at the stock upstream BT.
-- mission-state topics are planned, but not yet real.
+- Mission-state summary topics (`/mission/state`, `/mission/cycle_count`, etc.) are not yet published by the mission manager even though the FSM internals track this state.
 
-Those are not four unrelated tidy-ups. They are the reason this page had gone stale in the first place.
+Those are the remaining gaps between the contract and the live stack.
 
 ## Practical rule
 

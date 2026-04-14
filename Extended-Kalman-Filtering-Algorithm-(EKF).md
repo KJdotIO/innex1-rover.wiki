@@ -5,9 +5,10 @@ In simple terms, the filter cycles between:
 - a **prediction** step from motion inputs, and
 - a **correction** step from measurements.
 
-In the current rover stack, we run two EKFs:
-- local EKF for `odom -> base_footprint` (continuous local motion),
-- global EKF for `map -> odom` (global correction from AprilTag-derived `/tag_pose`).
+In the current rover stack, we run one EKF:
+- **local EKF** for `odom -> base_footprint` (continuous local motion), publishing `/odometry/local`.
+
+Global correction (`map -> odom`) is now handled by RTAB-Map SLAM with AprilTag landmarks, not by a second EKF. The global EKF was removed.
 
 ## The Mathematics of the Algorithm 
 This algorithm falls under **'control theory'** for accurate state estimation and is a non-linear optimisation model. 
@@ -28,7 +29,7 @@ The Jacobian matrix provides a local linearity of a function at a point through 
 
 ## Pseudocode 
 ## Flowchart for Sensor Fusion 
-The following is a flowchart representation of sensor inputs (wheel odometry, IMU, visual odometry, and AprilTag-derived pose) and the state prediction/correction cycle.
+The following is a flowchart representation of sensor inputs (wheel odometry and IMU) and the state prediction/correction cycle for the local EKF.
 
 
 

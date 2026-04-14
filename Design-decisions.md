@@ -19,33 +19,39 @@ Perception and localisation must remain reliable from terrain geometry, hazard o
 - UK Lunabotics Rulebook (local source): `/Users/dot/lunabotics-stuff/UKLunabotics_RuleBook_v0.3_20_10_2025.pdf`
 - Project context and constraints: [AGENTS.md](https://github.com/KJdotIO/innex1-rover/blob/main/AGENTS.md)
 
-## DD-002: Keep dual EKF ownership split
+## DD-002: Local EKF + RTAB-Map SLAM ownership split
 
 **Decision**
-Local EKF owns `odom->base_footprint`, global EKF owns `map->odom`.
+Local EKF owns `odom->base_footprint`, RTAB-Map SLAM owns `map->odom`.
 
 **Why**
-This split keeps local motion smooth while allowing global correction.
+This split keeps local motion smooth while allowing global correction. The global EKF was removed because RTAB-Map provides better global correction via AprilTag landmarks and loop closure, eliminating the need for a separate global filter.
+
+**Supersedes**
+The original decision used a dual-EKF split (local + global). The global EKF has been replaced by RTAB-Map SLAM.
 
 **Consequence**
-Any node that assumes a different TF ownership model will create instability.
+Any node that assumes a different TF ownership model will create instability. RTAB-Map is now part of the critical localisation path, not an optional experiment.
 
 **References**
 - ROS frame conventions: [REP-105](https://www.ros.org/reps/rep-0105.html)
 - `robot_localization` package overview (maintained index): https://index.ros.org/p/robot_localization/
-- `robot_localization` configuration guide: https://docs.ros.org/en/noetic/api/robot_localization/html/configuring_robot_localization.html
+- RTAB-Map ROS documentation: http://wiki.ros.org/rtabmap_ros
 - Nav2 guidance for EKF-based odometry: https://docs.nav2.org/setup_guides/odom/setup_robot_localization.html
 
-## DD-003: RTAB-Map does map building, not TF ownership
+## DD-003: RTAB-Map owns `map->odom`
 
 **Decision**
-RTAB-Map is used for odometry/map-building support and does not own `map->odom` in the active stack.
+RTAB-Map now owns `map->odom` in the active stack, handling global correction via AprilTag landmarks and loop closure.
+
+**Supersedes**
+The original decision kept RTAB-Map as a map-building tool only, with the global EKF owning `map->odom`. That split has been replaced.
 
 **Why**
-Global correction policy is centralised in the global EKF with tag-based correction path.
+RTAB-Map provides richer global correction (landmarks, loop closure, visual features) than a standalone global EKF fed only by tag pose.
 
 **Consequence**
-Configuration must prevent duplicate TF ownership.
+Configuration must ensure only RTAB-Map publishes `map->odom`. No other node should compete for that transform.
 
 **References**
 - RTAB-Map ROS documentation: http://wiki.ros.org/rtabmap_ros

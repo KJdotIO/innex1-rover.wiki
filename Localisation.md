@@ -14,25 +14,23 @@ We are allowed a beacon or fiducial target at the designated start-zone mounting
 - global anchors are rare
 - start-zone alignment matters a lot
 
-## June competition baseline
+## Current localisation architecture
 
-For June 2026, the agreed localisation baseline is:
+The localisation stack on `main` is:
 
-- **Local EKF** for `odom -> base_footprint`, fed by wheel odom and IMU.
-- **Global EKF** for `map -> odom`, corrected by AprilTag-derived `/tag_pose`.
-- **AprilTag board or beacon** as the primary global anchor.
-- **RTAB-Map** kept as an optional map-building and real-hardware experiment, not a hard dependency for competition travel.
+- **Local EKF** for `odom -> base_footprint`, fed by wheel odom and IMU. Publishes `/odometry/local`.
+- **RTAB-Map SLAM** owns `map -> odom`. It receives RGB-D streams and the local EKF odom, and uses AprilTag landmarks for global correction.
+- **AprilTag board or beacon** as the primary global anchor, detected via `apriltag_ros`.
 
-This is not because visual odometry is useless in all cases. It is because the June baseline needs to survive limited testing time, weak simulation performance, and a handoff to the rest of the team.
+The global EKF has been removed. RTAB-Map handles the global correction that the global EKF previously provided.
 
-## Current repo divergence
+## Current repo state
 
-The repo on `main` still launches stereo visual odometry and fuses gated `/visual_odometry` into both EKFs. That is the live code path today, but it is not the agreed competition-first baseline.
+The repo on `main` now matches the architecture described above. The stereo visual odometry path and the global EKF have been removed. The live code path is:
 
-So when you read code and wiki together, keep the distinction clear:
-
-- `main` still reflects the older camera-fusion experiment.
-- The competition baseline has moved toward wheel odom + IMU + AprilTag first.
+- Local EKF fuses wheel odom + IMU → `/odometry/local`.
+- RTAB-Map receives RGB-D + local odom → publishes `map→odom` TF.
+- AprilTag detections feed into RTAB-Map as landmark corrections.
 
 ## Frames and ownership
 
@@ -43,9 +41,8 @@ We keep the standard ROS frame layout:
 Ownership is strict:
 
 - **Local EKF** owns `odom -> base_footprint`.
-- **Global EKF** owns `map -> odom`.
+- **RTAB-Map SLAM** owns `map -> odom`.
 - **URDF / robot_state_publisher** owns the static transforms under `base_link`.
-- **RTAB-Map** does not own competition-critical TF in the baseline design.
 
 That split matters because it keeps local control smooth even when global correction arrives late or not at all.
 
@@ -71,7 +68,7 @@ The practical use is simple:
 
 - acquire the tag in the start zone
 - estimate pose from a short, stable window of detections
-- fuse that correction into the global EKF
+- RTAB-Map uses the tag as a landmark to correct `map -> odom`
 - travel using the corrected `map -> odom` relationship
 
 It should be treated as a deliberate localisation event, not as an always-on magical truth source.
@@ -80,17 +77,14 @@ For June, the default detector input should be the front RGB image and matching 
 
 ### RTAB-Map
 
-RTAB-Map stays in the toolbox, but it is not the thing the June baseline lives or dies on.
+RTAB-Map now owns `map→odom` and is part of the active localisation pipeline.
 
-Its useful roles are:
+Its current roles are:
 
+- publishing the `map→odom` TF correction
+- consuming AprilTag landmarks for global anchoring
 - map building on real hardware
-- loop-closure experiments
-- post-test analysis
-
-Its risky role is:
-
-- being treated as mandatory competition odometry before we have real hardware data to justify it
+- loop-closure support
 
 ## Start-zone localisation ritual
 
@@ -133,13 +127,11 @@ That is why the baseline should favour a clear start ritual and a hard readiness
 
 ## What this means in practice
 
-For June, the safest architecture choice is:
+The current architecture is:
 
-- trust wheel odom and IMU for short-horizon continuity
-- use AprilTag to pin the global frame
-- keep RTAB-Map as an optional enhancement, not a gate on the whole programme
-
-If real-hardware testing later proves that RGB-D odometry is consistently useful, it can be reintroduced as an experiment with a proper acceptance test. It should not be reintroduced on faith.
+- trust wheel odom and IMU (via local EKF) for short-horizon continuity
+- use RTAB-Map + AprilTag landmarks for global correction (`map→odom`)
+- the local EKF publishes `/odometry/local`, which Nav2 and the rest of the stack consume
 
 ## Further reading
 

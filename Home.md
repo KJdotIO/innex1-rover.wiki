@@ -11,6 +11,10 @@ For practical run and debug work, use [Operations](Operations). For onboarding c
 For deeper investigations, post-mortems, and literature-backed technical notes, use [Research](Research).
 
 Latest active work:
+- **Drivetrain stack** (`lunabot_drivetrain`) — Sabertooth 2x32 packetized serial bridge, velocity gate, encoder stall detection, E-stop recovery
+- **Mission manager** (`lunabot_bringup/mission_manager`) — shuttle-cycle FSM with bounded retries, cycle limits, and safety gating (E-stop + motion_inhibit)
+- **Deposition bridge** (`lunabot_control/deposition_bridge`) — Cytron MDD10A GPIO control for linear actuators, full dump sequence action server
+- **Localisation** simplified to local EKF + RTAB-Map SLAM (global EKF removed)
 - [Architecture-Evaluation-and-June-2026-Plan](Architecture-Evaluation-and-June-2026-Plan) — current project-level evaluation, scoring trade-offs, and recommended June baseline
 - [Research-Competition-Nav-Stack-2026-03-15](Research-Competition-Nav-Stack-2026-03-15) — branch-level competition nav stack investigation
 - [Research-VIO-Nav-Pipeline-Stabilisation-2026-03-14](Research-VIO-Nav-Pipeline-Stabilisation-2026-03-14)

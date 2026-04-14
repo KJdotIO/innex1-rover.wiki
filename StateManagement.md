@@ -158,17 +158,22 @@ Minimum useful topics:
 
 Those are useful for debugging, handoff, and explaining behaviour to judges.
 
-## Current repo divergence
+## Current repo state
 
-The repo already has useful building blocks:
+The repo now has a working mission supervisor on `main`:
 
-- excavation and deposit action contracts exist
-- a BT shell exists
-- mission-state topics are listed as deferred in CI contracts
+- **`mission_manager`** (`lunabot_bringup/mission_manager`) implements a shuttle-cycle FSM with states: `INITIALIZE_MISSION`, `ACQUIRE_TAG`, `PREHOC_TRAVERSAL`, `TURN_TO_EXCAVATION`, `NAV_TO_EXCAVATION`, `EXCAVATE`, `TURN_TO_DEPOSITION`, `NAV_TO_DEPOSITION`, `DEPOSIT`, `CHECK_NEXT_CYCLE_TIME`, `SAFE_FAIL`, `HALT`.
+- **Bounded retries** are enforced per action: `max_nav_retries` (default 2), `max_excavation_retries` (default 1), `max_deposition_retries` (default 1).
+- **Cycle limits**: `max_shuttle_cycles` (default 10) caps total cycles. The `MissionTimer` gates whether another cycle fits the 1200-second mission budget.
+- **Safety gating**: every FSM step checks E-stop (`/safety/estop`) and motion inhibit (`/safety/motion_inhibit`). If either is active, the mission halts immediately.
+- **`navigate_to_pose_gate`** gates travel goals behind localisation readiness before forwarding to Nav2.
+- Excavation and deposit action contracts are served by real hardware bridges (`deposition_bridge` for deposit).
 
-What it does not yet have is a fully aligned competition-first supervisor on `main`.
+Remaining gaps:
 
-That is fine. It just means the next step should be a small, honest supervisor rather than a sprawling mission framework.
+- Mission-state summary topics (`/mission/state`, `/mission/cycle_count`, etc.) are tracked internally but not yet published as ROS topics.
+- Excavation action server is still stub-level.
+- The mission BT shell exists but is not the active orchestration path (the FSM in `mission_manager` is).
 
 ## Further reading
 

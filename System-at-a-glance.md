@@ -14,11 +14,15 @@ flowchart LR
     S --> P[Perception]
     L --> N[Nav2 planning]
     P --> N
-    N --> C[Control]
-    C --> R[Robot motion and mechanisms]
+    N -->|/cmd_vel| CM[Collision monitor]
+    CM -->|/cmd_vel_safe| VG[Velocity gate]
+    VG -->|/cmd_vel_gated| DB[Drivetrain bridge]
+    DB --> R[Robot motion]
+    MM[Mission manager] --> N
+    MM --> M[Mechanisms]
 ```
 
-In plain terms, sensors tell us what the robot sees and how it moved, localisation stabilises pose, perception flags hazards, Nav2 plans around those hazards, and control executes movement.
+In plain terms, sensors tell us what the robot sees and how it moved, localisation stabilises pose, perception flags hazards, Nav2 plans around those hazards, and the cmd_vel chain (collision monitor → velocity gate → drivetrain bridge) delivers safe movement to the motors. The mission manager orchestrates the shuttle cycle.
 
 ## Frames and ownership
 
@@ -30,7 +34,7 @@ flowchart TD
 ```
 
 Current ownership:
-- `map->odom`: global EKF
+- `map->odom`: RTAB-Map SLAM
 - `odom->base_footprint`: local EKF
 - `base_footprint->base_link`: static transform
 
