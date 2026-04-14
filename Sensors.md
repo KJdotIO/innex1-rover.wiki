@@ -37,7 +37,7 @@ The key one for us is `base_link`. In REP-105, `base_link` is the coordinate fra
 
 REP-105 also describes `odom` and `map`, and why both exist. In short: `odom` is smooth and continuous but can drift (good for local motion), while `map` should not drift much but may jump when localisation corrects the estimate (good for long-term reference). The standard arrangement is `map → odom → base_link`, because in ROS's tf tree each frame can only have one parent. This ensures that when you ask for the position of something in a given frame, the answer is always unique and unambiguous.
 
-In the current stack, the global EKF owns `map → odom`, and the local EKF owns `odom → base_footprint`.
+In the current stack, RTAB-Map SLAM owns `map → odom`, and the local EKF owns `odom → base_footprint`.
 
 ## Our sensors and what they publish
 

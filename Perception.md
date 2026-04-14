@@ -30,16 +30,16 @@ The perception baseline for June is intentionally plain:
 
 That is enough to build a credible June stack if the execution is clean. The hardware may be stereo underneath. The software contract does not need to be.
 
-## Current repo divergence
+## Current repo state
 
-The code on `main` still reflects an older experimental split:
+The code on `main` uses:
 
-- stereo visual odometry is still active in localisation
-- a `hazard_detection` path still exists in the codebase
-- Nav2 costmaps currently consume raw `/camera_front/points` rather than the hazard topic
+- raw `/camera_front/points` as the primary costmap obstacle source (not the older `/hazards/front` semantic path)
 - the sim robot still carries left and right mono cameras from the older stereo-first setup
+- the older `hazard_detection` path still exists but is not wired into the active costmap profile
+- stereo visual odometry has been removed; RTAB-Map SLAM handles global correction
 
-So the live code is not yet the same thing as the agreed baseline. That is a documentation and integration problem, not proof that the baseline is wrong.
+The remaining gap is a live crater or traversability feed wired into Nav2.
 
 ## The jobs perception actually has
 
@@ -116,7 +116,7 @@ A sloppy tag setup will look fine in diagrams and dreadful in reality.
 The active perception path for June should be easy to explain:
 
 - front point cloud into Nav2 for live obstacle handling
-- AprilTag into the global EKF for start-zone anchoring
+- AprilTag into RTAB-Map SLAM for start-zone anchoring
 - operator video encoded onboard and streamed within the comms budget
 - RTAB-Map optional and non-blocking
 

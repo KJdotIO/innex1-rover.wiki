@@ -1,5 +1,7 @@
 # Experimental RGB-D Stability Handoff (March 14, 2026)
 
+> **Historical snapshot.** This page records the state of the stack at the time of writing. The localisation architecture has since changed (stereo VO removed, RTAB-Map SLAM now owns `map->odom`). Refer to [[Localisation]] and [[SoftwareArchitecture]] for the current state.
+
 ## Scope and intent
 This report captures the current state of the camera-only autonomy stabilization effort, what was changed, what was observed in logs, and what should be done next.
 

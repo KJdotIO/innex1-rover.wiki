@@ -1,5 +1,7 @@
 # VIO and Nav Pipeline Stabilisation (March 14, 2026)
 
+> **Historical snapshot.** This page documents stabilisation work from March 2026. Visual odometry has since been removed from the active stack. Refer to [[Localisation]] for the current architecture.
+
 ## Scope
 
 This entry documents the stabilisation work that followed the experimental RGB-D stability handoff. The earlier handoff report established that the data-path integrity and VO/SLAM input continuity had been improved, but that the dominant remaining blocker was the local planning and control interaction with perceived obstacles. Navigation goals were failing not because visual odometry had collapsed, but because the RPP controller was repeatedly detecting collision ahead and aborting, sending the rover into recovery loops that never resolved.

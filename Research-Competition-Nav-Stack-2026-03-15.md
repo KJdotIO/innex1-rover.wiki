@@ -1,5 +1,7 @@
 # Competition Nav Stack: VO Removal and Arena Rebuild (March 15, 2026)
 
+> **Historical snapshot.** This page captures a point-in-time branch investigation. The changes described here have since been merged and evolved further. Refer to [[SoftwareArchitecture]] and [[Planning]] for the current state.
+
 ## Summary
 
 This entry documents the architectural pivot from visual odometry to a competition-proven wheel odom + IMU + AprilTag localisation strategy, and the complete arena rebuild to match the UK Lunabotics 2026 rulebook.

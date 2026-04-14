@@ -22,7 +22,7 @@ Run the simulation launch path before autonomy testing. Do not evaluate navigati
 Before any autonomy run, check:
 
 1. TF chain exists and is stable (`map`, `odom`, `base_footprint`, `base_link`).
-2. `/odometry/filtered` is publishing at expected rate.
+2. `/odometry/local` is publishing at expected rate.
 3. Hazard topic(s) are alive and in expected frame.
 4. Costmaps are receiving obstacle observations.
 5. `bt_navigator` has loaded the intended XML.

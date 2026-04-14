@@ -1,5 +1,7 @@
 # Camera-only odometry strategy: RTAB-Map stereo, failure analysis, and backend options
 
+> **Historical snapshot.** This page documents a research investigation into camera-only odometry approaches. The active stack now uses wheel odom + IMU (local EKF) with RTAB-Map SLAM for global correction. Refer to [[Localisation]] for the current architecture.
+
 ## Scope
 
 This note picks up where the earlier RTAB-Map crash report left off. The first research entry established that RTAB-Map RGB-D odometry was capable of looking healthy at rest and then falling over badly once the rover was driven, especially after a collision. That was a useful starting point, but it was still only one slice through the problem. It did not answer the harder question, which is what the rover should do next if it is going to localise robustly with cameras only.

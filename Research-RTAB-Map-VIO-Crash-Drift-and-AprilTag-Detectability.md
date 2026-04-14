@@ -1,5 +1,7 @@
 # RTAB-Map VIO Crash Drift and AprilTag Detectability
 
+> **Historical snapshot.** This page records an early simulation investigation. RTAB-Map is now part of the active localisation pipeline (owning `map->odom` via SLAM), not just a VO experiment. Refer to [[Localisation]] for the current architecture.
+
 ## Scope
 
 This note covers one simulation session in which the Lunabotics rover simulation and navigation stack were brought up, RTAB-Map visual odometry was monitored live during manual teleoperation, and the resulting ROS logs were reviewed afterwards. It also folds in follow-up research on two questions that came directly out of the run: how to make RTAB-Map RGB-D odometry less fragile, and how to make the global AprilTag anchor actually usable in simulation.
