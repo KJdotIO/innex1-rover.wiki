@@ -13,6 +13,7 @@ These pages are research notes rather than polished subsystem summaries. Some of
 
 ## Entries
 
+- [Research-OAK-D-Pro-AprilTag-Bench-Test-2026-04-28](Research-OAK-D-Pro-AprilTag-Bench-Test-2026-04-28) — OAK-D Pro RGB AprilTag bench test, USB2 limits, lighting and pose telemetry
 - [Research-Competition-Nav-Stack-2026-03-15](Research-Competition-Nav-Stack-2026-03-15) — VO removal, arena rebuild, competition-proven architecture
 - [Research-VIO-Nav-Pipeline-Stabilisation-2026-03-14](Research-VIO-Nav-Pipeline-Stabilisation-2026-03-14)
 - [Research-RTAB-Map-VIO-Crash-Drift-and-AprilTag-Detectability](Research-RTAB-Map-VIO-Crash-Drift-and-AprilTag-Detectability)

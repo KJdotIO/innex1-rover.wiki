@@ -28,6 +28,7 @@
 
 ### Research
 - [[Research]]
+- [[Research-OAK-D-Pro-AprilTag-Bench-Test-2026-04-28]]
 - [[Architecture-Evaluation-and-June-2026-Plan]]
 - [[Research-Competition-Nav-Stack-2026-03-15]]
 - [[Research-VIO-Nav-Pipeline-Stabilisation-2026-03-14]]
