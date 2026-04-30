@@ -4,7 +4,7 @@ This page records a home bench test of the OAK-D Pro front camera path for April
 
 Can the OAK-D Pro see a printed AprilTag well enough, over a poor USB link, for the rover to use it as a close-range localisation aid?
 
-The short answer is yes. The camera detected `tag36h11` ID `0` reliably from the RGB stream at roughly 29 FPS on a USB2-speed connection. It also produced usable pose estimates from the tag alone, without stereo depth. That matters because depth did not work in this setup, and because the rover should not depend on depth being present just to acquire the start-zone tag.
+The short answer is yes. The camera detected `tag36h11` ID `0` reliably from the RGB stream at roughly 29 FPS on a USB2-speed connection. After switching to a proper USB3 cable, the camera reported `SUPER` link speed, RGB stayed close to 30 FPS, and stereo depth became usable. The later USB3 run also showed good agreement between AprilTag PnP range and the depth patch around the tag centre.
 
 ## Where this fits in the rover stack
 
@@ -39,7 +39,8 @@ Hardware:
 
 - Luxonis OAK-D Pro
 - Mac host
-- USB connection reported as `HIGH`, which is USB2-speed rather than USB3
+- Initial USB connection reported as `HIGH`, which is USB2-speed rather than USB3
+- Later USB3 cable test reported `SUPER`, with the device on a USB 3.1 bus at up to 5 Gb/s
 - A4 paper AprilTag printed on a normal home printer
 
 Software:
@@ -57,6 +58,7 @@ Generated artefacts from the test run:
 ```text
 tools/generated/tag36h11_id0_a4_black_edge_190mm.pdf
 tools/generated/oakd_apriltag_experiment.csv
+tools/generated/oakd_apriltag_depth_experiment.csv
 ```
 
 The PDF is a single large A4 tag. Its black outer square is intended to be 190 mm wide when printed at 100 percent scale. We did not have a ruler at the time, so the test assumes the printer did not scale the page. For proper rover calibration, we still need to measure the printed black square and put the measured value into the AprilTag config.
@@ -93,7 +95,7 @@ The telemetry included:
 - tag-region contrast
 - manually selected test phase, such as `baseline` or `dim_light`
 
-Depth was left off for the final logged run. A stereo depth attempt was not useful on this setup, most likely because the link was only USB2-speed and the test was being run through the Mac rather than the final rover Linux environment. That is not a blocker for AprilTag acquisition because tag pose can be estimated from RGB plus camera intrinsics.
+Depth was left off for the first logged run. That was intentional: AprilTag acquisition should not depend on stereo depth being available. A later USB3 run did enable stereo depth and logged depth values around the detected tag centre, which gave us a useful cross-check against the RGB-only pose estimate.
 
 ## Overall results
 
@@ -240,6 +242,52 @@ The 1.25-1.50 m bin had a lower median margin than the 1.50-2.00 m bin, which lo
 
 The home setup could not test anything near 8 m because the cable and room layout limited movement. For arena-scale use, an A4 tag is probably too small. A larger rigid board, or multiple tags, should be tested later.
 
+## USB3 and depth follow-up
+
+A second bench run used a new USB-C cable rated well above what the OAK-D Pro needs. The host reported the camera on a USB 3.1 bus at up to 5 Gb/s, and DepthAI reported:
+
+```text
+USB speed: SUPER
+Device:    OAK-D-PRO
+RGB:       IMX378
+Stereo:    OV9282 left/right
+```
+
+The important point is not the cable's advertised 20 Gbps rating. The OAK-D Pro just needed a real USB3 link. Once it had that, the results were much cleaner:
+
+```text
+RGB stream:          about 29.66 FPS at 640x480
+stereo depth stream: about 14.89 FPS at 320x200 output
+RGB + depth together: about 15 FPS each
+median valid depth fraction: about 0.79
+```
+
+The depth-enabled AprilTag run logged 6,572 rows. The tag was detected in 4,049 of them, giving a detection rate of 61.6 percent. That rate is lower than the earlier RGB-only run because the movement pattern was different and included longer far-range sections. It should not be read as USB3 making tag detection worse.
+
+Where depth was available, it agreed well with the AprilTag pose estimate:
+
+```text
+depth available for detected frames: 95.7 percent
+median pose Z:                      2.30 m
+median centre depth:                2.31 m
+median depth-pose delta:            about 0.00 m
+far detections:                     around 3.0 m on the A4 tag
+far median decision margin:         about 29.5
+far median absolute depth delta:    about 0.032 m
+```
+
+By manually marked phase, the median absolute difference between centre depth and pose Z was:
+
+```text
+baseline: 0.013 m
+angle:    0.026 m
+dim:      0.038 m
+far:      0.032 m
+near:     0.027 m
+```
+
+That is a better result than I expected from a paper A4 target in a home setup. It does not make depth mandatory for start-zone localisation, but it does make depth a useful confidence check once the rover is on a proper USB3 connection. A simple gate such as "depth and PnP range broadly agree over a short window" would catch some bad single-frame tag poses.
+
 ## What this means for the rover
 
 The useful result is that AprilTag detection does not depend on stereo depth. Even with depth unavailable, the RGB stream can give:
@@ -252,7 +300,7 @@ The useful result is that AprilTag detection does not depend on stereo depth. Ev
 
 That is enough for a start-zone acquisition routine. The rover can scan slowly, find the tag, wait for a stable detection window, and use the pose estimate to correct or initialise localisation.
 
-The test also suggests that USB2 is not a disaster for RGB-only tag detection. The final stack should still aim for USB3, especially for depth and point clouds, but AprilTag acquisition can be kept as a low-bandwidth fallback path.
+The test also suggests that USB2 is not a disaster for RGB-only tag detection. The final stack should still use USB3. The USB3 follow-up showed why: RGB stayed stable, depth became usable, and depth agreed closely enough with the tag pose to be useful as a sanity check.
 
 For close-range localisation, this looks promising. For long-range arena acquisition, it is unproven.
 
@@ -264,7 +312,7 @@ The tag size used in the Python script was assumed to be 0.19 m. That should be 
 
 The test ran on macOS, not on the rover's final Linux environment. It proves the camera and detector path, but not the ROS driver integration.
 
-The camera was connected at USB2 speed. That is fine for RGB tag detection, but it is not enough evidence for RGB-D operation, point clouds, or stereo depth performance.
+The first camera run was connected at USB2 speed. That was fine for RGB tag detection but not enough evidence for RGB-D operation. The later USB3 run is better evidence for depth, although it was still a Mac bench test rather than a rover/Linux acceptance test.
 
 The pose estimates should be treated as approximate until the camera intrinsics, tag size, and camera mounting transform are all verified.
 
@@ -294,4 +342,4 @@ The start-zone localiser should use quality gates rather than treating every det
 - range variance over a short window
 - bearing variance over a short window
 
-The next physical test should use a larger, rigid tag board. If the rover needs to detect the tag from several metres away, A4 is probably the wrong target. It was good enough for bench work, but the arena needs its own test.
+The next physical test should use a larger, rigid tag board and the USB3 cable. If the rover needs to detect the tag from several metres away, A4 is probably the wrong target. It was good enough for bench work, but the arena needs its own test.
