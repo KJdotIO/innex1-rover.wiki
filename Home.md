@@ -1,16 +1,19 @@
 # University of Leicester Lunabotics 2026 documentation hub
 
-Welcome. This wiki explains what we are building, why we chose this architecture, and how the stack behaves when you actually run it.
+Welcome. The rover software, architecture decisions, operating procedures, and competition constraints live here.
 
-If you are new, read [System-at-a-glance](System-at-a-glance) first, then [SoftwareArchitecture](SoftwareArchitecture), then [AutonomousNavigationStrategy](AutonomousNavigationStrategy), and then [Contracts](Contracts). That order gives you the shortest path from big-picture intent to concrete interface truth.
+The shortest path from big-picture intent to concrete interface truth is [System-at-a-glance](System-at-a-glance), [SoftwareArchitecture](SoftwareArchitecture), [AutonomousNavigationStrategy](AutonomousNavigationStrategy), and [Contracts](Contracts).
 
 After that, go subsystem by subsystem through [Sensors](Sensors), [Perception](Perception), [Localisation](Localisation), [Planning](Planning), [Control](Control), and [StateManagement](StateManagement).
 
-For practical run and debug work, use [Operations](Operations). For onboarding context, read [Autonomy-cycle-walkthrough](Autonomy-cycle-walkthrough) and [Design-decisions](Design-decisions).
+For practical run and debug work, use [Operations](Operations), [Competition-Comms-and-Operations](Competition-Comms-and-Operations), and [Competition-Inspection-and-Rulebook-Checklist](Competition-Inspection-and-Rulebook-Checklist). For onboarding context, read [Autonomy-cycle-walkthrough](Autonomy-cycle-walkthrough) and [Design-decisions](Design-decisions).
 
 For deeper investigations, post-mortems, and literature-backed technical notes, use [Research](Research).
 
 Latest active work:
+- [Competition-Comms-and-Operations](Competition-Comms-and-Operations) — competition Wi-Fi, hands-free boundaries, bandwidth discipline, and manual takeover rules
+- [Competition-Inspection-and-Rulebook-Checklist](Competition-Inspection-and-Rulebook-Checklist) — inspection evidence, E-stop, power logging, batteries, comms, banned sensors, and autonomy legality
+- [Hardware-Integration-Readiness](Hardware-Integration-Readiness) — software/issue-board plan for the purchased electrical hardware, first-week bringup, and bench-safe profiles
 - **Drivetrain stack** (`lunabot_drivetrain`) — Sabertooth 2x32 packetized serial bridge, velocity gate, encoder stall detection, E-stop recovery
 - **Mission manager** (`lunabot_bringup/mission_manager`) — shuttle-cycle FSM with bounded retries, cycle limits, and safety gating (E-stop + motion_inhibit)
 - **Deposition bridge** (`lunabot_control/deposition_bridge`) — Cytron MDD10A GPIO control for linear actuators, full dump sequence action server

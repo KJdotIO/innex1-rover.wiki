@@ -1,6 +1,6 @@
 ## Autonomous navigation strategy
 
-This page captures the competition strategy we are actually trying to ship for June 2026, not the one we would design if time, money, and testing access were unlimited.
+The June 2026 strategy is the competition stack we are actually trying to ship, not the one we would design if time, money, and testing access were unlimited.
 
 The short version is blunt:
 
@@ -93,7 +93,7 @@ A standard obstacle layer is not a full negative-obstacle solution, so crater ha
 
 A shuttle strategy still makes sense in principle because it reduces unnecessary turns and therefore reduces skid-steer slip.
 
-That said, the strategy should stay honest:
+Keep the strategy honest:
 
 - front-sensor-first travel is the baseline
 - rear-sensor-assisted shuttle behaviour is desirable

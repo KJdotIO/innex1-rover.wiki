@@ -11,7 +11,7 @@ We are deliberately sticking to standard ROS conventions (frames like `base_link
 
 ## What belongs in "Sensors"
 
-This page is about *acquiring* measurements and publishing them cleanly. It covers drivers, timestamps, coordinate frames, and basic calibration/filters needed to make a stream usable. This page is **not** where we decide what the robot "sees" (hazard detection logic, crater detection, beacon identification, mapping, etc.). That lives in Perception and Localisation. SLAM (if we run it) consumes sensor streams published here.
+Sensors acquire measurements and publish them cleanly. That means drivers, timestamps, coordinate frames, and basic calibration/filters needed to make a stream usable. Hazard detection, crater detection, beacon identification, mapping, and other interpretation belong in Perception and Localisation. SLAM, when used, consumes the streams published here.
 
 
 ## Competition constraints (why sensors matter)
@@ -41,15 +41,37 @@ In the current stack, RTAB-Map SLAM owns `map → odom`, and the local EKF owns 
 
 ## Our sensors and what they publish
 
-This section is our interface contract: what data each sensor provides to the rest of the system, and what assumptions come with it.
+Each sensor has a contract: the data it provides to the rest of the system, and the assumptions that come with it.
 
 ### IMU
 
-The IMU should publish `sensor_msgs/msg/Imu` at high frequency. The front OAK-D Pro has a built-in **BNO085/086**-class IMU, and at the ROS boundary we should treat it like any other IMU: publish on `/imu/data_raw`, keep the frame and timestamps clean, and let the rest of the stack stay camera-agnostic.
+The IMU should publish `sensor_msgs/msg/Imu` at high frequency. The front OAK-D Pro has a built-in **BNO085/086**-class IMU, and the Ouster OS1-128 also provides IMU data. At the ROS boundary, treat IMU data like any other sensor stream: keep the frame and timestamps clean, publish covariances honestly, and let the rest of the stack stay hardware-agnostic.
 
 That gives us orientation, angular velocity, linear acceleration, and covariances in the usual ROS shape. In practice, angular velocity and short-horizon orientation are the bits we care about most because they stay useful when wheel slip gets creative. The same IMU also helps with pitch and roll awareness near crater edges.
 
 One thing we should not do is lean on magnetic heading just because the hardware can produce it. The rulebook constraints and the real environment both push us toward accel-and-gyro-first use.
+
+
+### Ouster OS1-128 LiDAR
+
+The planned LiDAR is the **Ouster OS1-128**.
+
+Its role is 360 degree geometric sensing: boulders, berms, positive obstacles, general arena shape, 360 safety, and future LiDAR-inertial odometry. Mount it high enough to see over the rover body, central enough to reduce self-occlusion, rigid enough for scan matching, and clear of arms, bucket motion, cable loops, and hands.
+
+The OS1 should not be treated as a close-range crater sensor by itself. The Rev7 OS1 datasheet gives a vertical field of view of about `42.4 degrees` and a horizontal field of view of `360 degrees`. If the sensor is mounted level, the lowest beam only reaches the ground after some distance. That distance depends on the final mount height:
+
+```text
+nearest level-ground hit ~= LiDAR height / tan(21.2 degrees)
+```
+
+For example, at `0.6 m` above the ground, the first level-ground return would be around `1.55 m` away. Replace this example with the real value once mechanical gives the final mounting height and angle.
+
+The practical split is:
+
+- OS1-128: 360 positive-obstacle sensing, arena-scale geometry, LIO, safety coverage;
+- cameras: AprilTags, close-range terrain, crater detection, operator video.
+
+The OS1 mount should also be treated as a thermal and structural part, not just a bracket. Avoid insulating it from its metal mounting path unless mechanical has provided another heat path.
 
 
 ### Encoders (wheel odometry)
@@ -78,7 +100,7 @@ Active stereo adds its own texture using an IR projector, which makes correspond
 
 For UK Lunabotics specifically, this is a sensible trade. The environment includes large areas of visually repetitive sand and we are not allowed to use the arena walls as a reference for autonomy, so we want our depth pipeline to be as robust as possible on the terrain itself.
 
-Active projection isn't magic and it has its own failure modes (strong sunlight, reflective surfaces), but the Moon Yard is indoors, which makes active stereo a practical option rather than a heroic one.
+Active projection has its own failure modes, including strong sunlight and reflective surfaces. The Moon Yard is indoors, which makes active stereo a practical option.
 
 
 #### Cameras considered (decision record)
@@ -100,7 +122,7 @@ Early in the design phase, both a rotating mast and dual-fixed camera concepts w
 
 ### Hardware integration
 
-Due to the vibration on a skid-steer chassis, we plan to use **screw-locking USB-C cables** for the OAK-D Pro units. The cameras have dedicated mounting points for these cables, which is exactly the sort of boring practical detail that saves you from a very stupid failure later.
+Due to the vibration on a skid-steer chassis, we plan to use **screw-locking USB-C cables** for the OAK-D Pro units. The cameras have dedicated mounting points for these cables, so the cable choice should be treated as part of the sensor design.
 
 
 ### What SLAM needs from depth cameras
@@ -158,14 +180,17 @@ These are the project-facing topics we should build around. Sim adapters and har
 | Front depth image     | camera driver      | `/camera_front/depth_image`    | `sensor_msgs/Image`          |     10–15 | SensorDataQoS (best effort)     |
 | Front camera info     | camera driver      | `/camera_front/camera_info`    | `sensor_msgs/CameraInfo`     |     10–15 | SensorDataQoS (best effort)     |
 | Front depth points    | camera driver      | `/camera_front/points`         | `sensor_msgs/PointCloud2`    |     10–15 | SensorDataQoS (best effort)     |
+| OS1 LiDAR points      | Ouster driver      | `/ouster/points`               | `sensor_msgs/PointCloud2`    |     10–20 | SensorDataQoS (best effort)     |
+| OS1 IMU               | Ouster driver      | `/ouster/imu`                  | `sensor_msgs/Imu`            |       100 | SensorDataQoS (best effort)     |
 
-If we compress the operator feed, that should sit on top of `/camera_front/image` as a transport choice. It should not become a new perception contract just because the network link is annoying.
+If we compress the operator feed, keep that on top of `/camera_front/image` as a transport choice. Do not turn it into a new perception contract just because the network link is annoying.
 
 
-## Further reading
+## Related pages
 
 - Frames and what they mean: [REP-105](https://github.com/ros-infrastructure/rep/blob/master/rep-0105.rst).
 - QoS trade-offs (reliable vs best-effort, queue depth, compatibility): [QoS settings (ROS 2)](https://docs.ros.org/en/rolling/Concepts/Intermediate/About-Quality-of-Service-Settings.html).
 - How IMU + wheel odom fusion is typically done for Nav2: [Nav2: Smoothing Odometry](https://docs.nav2.org/setup_guides/odom/setup_robot_localization.html).
 - Orbbec vs RealSense practical comparison: [OpenCV: Orbbec vs RealSense](https://opencv.org/blog/a-quick-comparison-of-the-orbbec-and-realsense-3d-cameras/).
 - Intel projector background (active stereo): [Projectors for Intel® RealSense™ Depth Cameras D4xx](https://www.realsenseai.com/wp-content/uploads/2019/03/WhitePaper_on_Projectors_for_RealSense_D4xx_1.0.pdf).
+- Ouster OS1 Rev7 datasheet: https://data.ouster.io/downloads/datasheets/datasheet-rev7-v3p1-os1.pdf.

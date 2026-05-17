@@ -1,6 +1,6 @@
 ## Planning
 
-Planning is the layer that turns "we are here" and "this looks unsafe" into actual rover motion. It should not care whether the data came from simulation, real sand, or an operator-selected target. Its job is to produce a path and follow it without doing anything stupid.
+Planning turns "we are here" and "this looks unsafe" into actual rover motion. The source can be simulation, real sand, or an operator-selected target; the planner still has to produce a path and follow it within the rover's safety and motion limits.
 
 We use Nav2 for this, but the competition changes what "good" looks like.
 
@@ -55,11 +55,11 @@ Nav2's velocity output passes through two safety layers before reaching the driv
 
 ## Costmaps and the current reality
 
-Nav2 does not drive on aspiration. It drives on costmaps.
+Nav2 drives on costmaps.
 
-For the current baseline, the important input is still the live front point cloud. On `main`, the active costmap path is raw `/camera_front/points` rather than the older `/hazards/front` semantic path.
+For the current baseline, the important inputs are live point clouds and the crater grid. On `main`, the active costmap path uses raw camera and LiDAR observations rather than the older `/hazards/front` semantic path.
 
-That is a perfectly reasonable temporary choice for boulders. It is not a complete answer for craters.
+That is a reasonable shape for boulders and 360 safety. Crater handling now has a costmap input path, but it still needs real-world validation.
 
 ### Positive obstacles
 
@@ -71,6 +71,8 @@ Positive obstacles are the easier half:
 
 A raw obstacle layer can do useful work here.
 
+The OS1-128 should improve this once it is mounted, because it gives 360 degree positive-obstacle coverage. It still needs wall-region filtering before autonomy consumers use the cloud.
+
 ### Negative obstacles
 
 Negative obstacles are the hard half:
@@ -79,9 +81,15 @@ Negative obstacles are the hard half:
 - depressions
 - sudden loss of support under the wheels
 
-Standard obstacle layers are weak at this. If we can avoid rocks but still drive into craters, that does not mean Nav2 is broken. It means the traversability layer is unfinished.
+Standard obstacle layers are weak at this. If we can avoid rocks but still drive into craters, Nav2 is only seeing half the problem.
 
-That is the biggest planning and perception gap in the current stack.
+The repo now feeds `/crater_grid` into the costmaps. The work left is validation and tuning: detection range, false positives, clearing behaviour, and how much inflation a crater should receive.
+
+## Short-lived hazard memory
+
+The rover should remember recently seen hazards long enough to avoid flicker, but stale evidence should clear or decay.
+
+Nav2 obstacle and voxel layers support marking, clearing, observation persistence, and expected update rates. Any crater layer or future 3D layer should follow the same principle: keep recent evidence, expire old evidence, and make the timing explicit in config.
 
 ## Global map versus live observations
 
@@ -125,13 +133,14 @@ If Nav2 spends the run spinning, backing up, and clearing costmaps, the mission 
 
 The planning stack on `main` now includes:
 
-- Nav2 foundations with tuned costmap inflation (increased `inflation_radius`, decreased `cost_scaling_factor`, increased SmacPlanner `cost_penalty`)
-- Active obstacle costmaps from raw front depth
+- Nav2 foundations with tuned costmap inflation and lean costmap publishing
+- Active obstacle costmaps from front camera, rear camera, and OS1 point clouds
+- `/crater_grid` wired into the global and local costmaps
 - Collision monitor as the last cmd_vel safety layer
 - `navigate_to_pose_gate` for localisation readiness gating
 - `mission_manager` driving the shuttle-cycle FSM with bounded retries
 
-The remaining gap is a live crater-hazard or traversability feed wired into Nav2.
+The remaining gap is proving the perception quality on real hardware.
 
 ## What matters next
 
@@ -142,7 +151,7 @@ The planning priorities should be:
 3. add a crater or traversability path that Nav2 can actually consume
 4. only then spend time on higher-order autonomy flow
 
-## Further reading
+## Related pages
 
 - [SoftwareArchitecture](SoftwareArchitecture)
 - [Perception](Perception)

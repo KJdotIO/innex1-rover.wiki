@@ -21,10 +21,13 @@
 
 ### Mission
 - [[Mission-runtime-and-readiness]]
+- [[Hardware-Integration-Readiness]]
 - [[Autonomy-cycle-walkthrough]]
 
 ### Operations
 - [[Operations]]
+- [[Competition-Comms-and-Operations]]
+- [[Competition-Inspection-and-Rulebook-Checklist]]
 
 ### Research
 - [[Research]]

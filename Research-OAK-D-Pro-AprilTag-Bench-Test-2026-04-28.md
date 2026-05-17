@@ -1,6 +1,6 @@
 # OAK-D Pro AprilTag bench test, 2026-04-28
 
-This page records a home bench test of the OAK-D Pro front camera path for AprilTag detection. The aim was not to prove the full rover localisation stack. We were trying to answer a simpler question first:
+The home bench test checked the OAK-D Pro front camera path for AprilTag detection. The aim was not to prove the full rover localisation stack. The first question was simpler:
 
 Can the OAK-D Pro see a printed AprilTag well enough, over a poor USB link, for the rover to use it as a close-range localisation aid?
 
@@ -262,7 +262,7 @@ RGB + depth together: about 15 FPS each
 median valid depth fraction: about 0.79
 ```
 
-The depth-enabled AprilTag run logged 6,572 rows. The tag was detected in 4,049 of them, giving a detection rate of 61.6 percent. That rate is lower than the earlier RGB-only run because the movement pattern was different and included longer far-range sections. It should not be read as USB3 making tag detection worse.
+The depth-enabled AprilTag run logged 6,572 rows. The tag was detected in 4,049 of them, giving a detection rate of 61.6 percent. That rate is lower than the earlier RGB-only run because the movement pattern was different and included longer far-range sections. It does not show USB3 making tag detection worse.
 
 Where depth was available, it agreed well with the AprilTag pose estimate:
 
@@ -318,7 +318,7 @@ The pose estimates should be treated as approximate until the camera intrinsics,
 
 ## Suggested next steps
 
-The next software task is to add a hardware launch path for the OAK-D Pro. It should publish into the existing project-facing contract:
+The next software task is to add a hardware launch path for the OAK-D Pro. It needs to publish into the existing project-facing contract:
 
 ```text
 /camera_front/image

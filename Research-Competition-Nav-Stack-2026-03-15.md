@@ -1,6 +1,6 @@
 # Competition Nav Stack: VO Removal and Arena Rebuild (March 15, 2026)
 
-> **Historical snapshot.** This page captures a point-in-time branch investigation. The changes described here have since been merged and evolved further. Refer to [[SoftwareArchitecture]] and [[Planning]] for the current state.
+> **Historical snapshot.** Point-in-time branch investigation. The changes described here have since been merged and evolved further. Refer to [[SoftwareArchitecture]] and [[Planning]] for the current state.
 
 ## Summary
 

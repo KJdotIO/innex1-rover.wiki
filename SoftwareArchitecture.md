@@ -1,13 +1,13 @@
 # Software architecture
 
-This page is the system map for the June 2026 competition baseline. If you are new to the project, read this first, then jump to the subsystem pages.
+The June 2026 competition baseline is narrower than the full rover vision. The system map below separates the agreed baseline from older experiments and planned upgrades.
 
 There are two truths worth keeping separate:
 
 - The **agreed competition baseline** is the stack we think is realistic to deliver and hand over before June.
 - The **current repo state** still contains older experiments, especially around visual odometry and mission orchestration.
 
-This page describes the competition baseline first, then calls out where `main` still diverges.
+The competition baseline comes first. Divergence in `main` is called out separately.
 
 ## Competition-first view
 
@@ -28,6 +28,8 @@ flowchart LR
         IMU[IMU]
         Encoders[Wheel encoders]
         FrontRGBD[Front RGB-D camera]
+        RearCam[Rear camera]
+        OS1[Ouster OS1-128 LiDAR]
     end
 
     subgraph Localisation["Localisation"]
@@ -37,8 +39,10 @@ flowchart LR
     end
 
     subgraph Perception["Perception"]
-        RawPoints[Raw front point cloud]
-        Traversability[Crater or traversability layer]
+        RawPoints[Raw point clouds]
+        WallFilter[Wall-region filter]
+        CraterGrid["/crater_grid"]
+        ObstacleEvidence[Legal obstacle evidence]
     end
 
     subgraph Planning["Planning"]
@@ -50,8 +54,10 @@ flowchart LR
     subgraph Control["Control"]
         ColMon[Collision monitor]
         VelGate[Velocity gate]
-        DriveBridge[Drivetrain bridge Sabertooth serial]
-        DepBridge[Deposition bridge Cytron GPIO]
+        DriveBridge[Drivetrain bridge]
+        Teensy[Target Teensy IO boundary]
+        MotorDrivers[Motor drivers]
+        DepBridge[Deposition bridge]
     end
 
     Encoders -->|/odom| EKFLocal
@@ -61,14 +67,18 @@ flowchart LR
     AprilTag -->|tag TF| RTABMap
 
     FrontRGBD -->|/camera_front/points| RawPoints
-    RawPoints -->|obstacle observations| Nav2
-    Traversability -->|optional negative obstacle layer| Nav2
+    OS1 -->|/ouster/points| RawPoints
+    RawPoints --> WallFilter
+    WallFilter --> ObstacleEvidence
+    ObstacleEvidence -->|obstacle observations| Nav2
+    CraterGrid -->|negative obstacle layer| Nav2
 
     EKFLocal -->|/odometry/local| Nav2
     RTABMap -->|map→odom TF| Nav2
 
     FrontRGBD -->|RGB-D streams| RTABMap
     EKFLocal -->|fused odom| RTABMap
+    OS1 -->|future LIO input| RTABMap
 
     Mission -->|travel goals| NavGate
     NavGate -->|gated goals| Nav2
@@ -77,6 +87,7 @@ flowchart LR
     Nav2 -->|/cmd_vel| ColMon
     ColMon -->|/cmd_vel_safe| VelGate
     VelGate -->|/cmd_vel_gated| DriveBridge
+    DriveBridge --> Teensy --> MotorDrivers
 ```
 
 ## June 2026 competition baseline
@@ -92,9 +103,11 @@ That drives the software shape:
 
 - Wheel odom + IMU are the continuous local motion backbone.
 - AprilTag is the primary global anchor.
-- The front camera is treated as one RGB-D sensor in the baseline, with AprilTag running from the front RGB path by default.
+- The front camera is treated as the primary RGB-D sensor, with AprilTag running from the front RGB path by default.
+- Rear camera data supports operator awareness and close-range hazard checks where the profile allows it.
+- The OS1-128 is the planned 360 degree LiDAR for positive obstacles, future LiDAR-inertial odometry, and broader arena awareness.
 - RTAB-Map now owns the `map→odom` transform and handles global correction via AprilTag landmarks, replacing the former global EKF.
-- Nav2 should work from live depth observations even if SLAM is disabled.
+- Nav2 should work from live depth observations and `/crater_grid` even if SLAM is degraded.
 - State management can begin as a small, auditable supervisor rather than a huge full-cycle behaviour tree.
 
 In sim, that does not mean we need an OAK-D impersonation act. A generic front RGB-D sensor with roughly the right mount, field of view, range, and rates is enough, as long as it publishes the same project-facing topics as the real hardware.
@@ -125,12 +138,14 @@ The repo on `main` has converged significantly with the baseline above. The impo
 - `velocity_gate` zeros `cmd_vel` when the drivetrain is faulted or motion is inhibited.
 - `collision_monitor` sits between Nav2's `/cmd_vel` output and the drivetrain chain as the last safety layer.
 - `deposition_bridge` (in `lunabot_control`) drives Cytron MDD10A linear actuators via Jetson GPIO for the dump sequence.
+- `/crater_grid` is wired into Nav2 as the negative-obstacle costmap source.
 
 Remaining gaps:
 
-- `main` feeds raw `/camera_front/points` directly into the costmaps; the older hazard pipeline still exists but is not the active path.
-- The sim description still carries extra left and right mono camera paths from the older stereo-heavy experiment.
-- A live crater-hazard feed on `main` is not yet wired into Nav2.
+- The target hardware boundary is a Teensy microcontroller, but `main` still contains the direct Jetson-to-Sabertooth and Jetson-to-Cytron bridge paths used for bench bring-up.
+- The OS1-128 and LiDAR-inertial path are planned hardware/software integration work, not the current active localisation path.
+- Wall-region filtering needs to become an explicit tested pipeline before LiDAR, depth clouds, LIO, or costmaps are used for competition autonomy.
+- The sim description still carries extra camera paths from older experiments and needs to be kept labelled as simulation support, not a claim about final hardware.
 
 ## What matters most now
 
@@ -145,7 +160,7 @@ The biggest ones are:
 
 Those matter more than elegant SLAM diagrams.
 
-## Where to read next
+## Related pages
 
 - [AutonomousNavigationStrategy](AutonomousNavigationStrategy)
 - [Localisation](Localisation)

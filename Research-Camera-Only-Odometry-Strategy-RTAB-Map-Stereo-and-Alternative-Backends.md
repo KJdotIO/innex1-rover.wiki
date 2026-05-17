@@ -1,6 +1,6 @@
 # Camera-only odometry strategy: RTAB-Map stereo, failure analysis, and backend options
 
-> **Historical snapshot.** This page documents a research investigation into camera-only odometry approaches. The active stack now uses wheel odom + IMU (local EKF) with RTAB-Map SLAM for global correction. Refer to [[Localisation]] for the current architecture.
+> **Historical snapshot.** Research investigation into camera-only odometry approaches. The active stack now uses wheel odom + IMU (local EKF) with RTAB-Map SLAM for global correction. Refer to [[Localisation]] for the current architecture.
 
 ## Scope
 
@@ -18,7 +18,7 @@ The switch to stereo odometry produced the first real improvement. The rover cou
 
 The public team repos were useful because they pulled the discussion back onto solid ground. Purdue's stack shows that good teams do not simply assume RTAB-Map odometry will always behave; they wire in reset and fallback paths. College of DuPage separate the localisation core from RTAB-Map entirely, using Point-LIO and a UKF for localisation while RTAB-Map handles mapping. GOFIRST lean into a GPU-heavy stereo stack with Isaac ROS and ZED, then use AprilTag to recalibrate global pose rather than to prop up local odometry. Those are three different teams, three different stacks, and one shared lesson: robust autonomy is built around recovery, separation of responsibilities, and sober treatment of odometry failure.
 
-The recommendation that falls out of all this is straightforward. The next implementation branch should harden the current RTAB-Map stereo path rather than throwing it away immediately. That means better telemetry, tighter handling of odometry-health transitions, and a cleaner stereo pipeline. In parallel, a proper evaluation track should be opened for OpenVINS as the CPU-friendly stereo-inertial alternative. Isaac ROS Visual SLAM should stay on the table as a later NVIDIA-only performance profile rather than being treated as the baseline for every machine.
+The recommendation that falls out of all this is straightforward. The next implementation branch needs to harden the current RTAB-Map stereo path rather than throwing it away immediately. That means better telemetry, tighter handling of odometry-health transitions, and a cleaner stereo pipeline. In parallel, a proper evaluation track should open for OpenVINS as the CPU-friendly stereo-inertial alternative. Isaac ROS Visual SLAM stays on the table as a later NVIDIA-only performance profile rather than being treated as the baseline for every machine.
 
 ## Why this needed a second phase at all
 
@@ -156,7 +156,7 @@ That last point is the part that seems easiest to miss. Public codebases keep sh
 
 ## Recommended path forward
 
-The next branch should not be a leap into a completely new architecture. It should harden the current stereo RTAB-Map path enough that tests become trustworthy and repeatable.
+The next branch must not be a leap into a completely new architecture. It needs to harden the current stereo RTAB-Map path enough that tests become trustworthy and repeatable.
 
 That hardening work should include:
 

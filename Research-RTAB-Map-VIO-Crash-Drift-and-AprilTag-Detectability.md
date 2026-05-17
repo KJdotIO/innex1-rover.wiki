@@ -1,6 +1,6 @@
 # RTAB-Map VIO Crash Drift and AprilTag Detectability
 
-> **Historical snapshot.** This page records an early simulation investigation. RTAB-Map is now part of the active localisation pipeline (owning `map->odom` via SLAM), not just a VO experiment. Refer to [[Localisation]] for the current architecture.
+> **Historical snapshot.** Early simulation investigation. RTAB-Map is now part of the active localisation pipeline (owning `map->odom` via SLAM), not just a VO experiment. Refer to [[Localisation]] for the current architecture.
 
 ## Scope
 

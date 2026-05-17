@@ -61,7 +61,7 @@ College of DuPage is probably the closest match to what I would call a mature RO
 
 This repo is a particularly good reference for `innex1-rover` because it sits in roughly the same design space that we do. It is not trying to be a completely different ecosystem. It is a ROS 2 rover stack with the usual competition pressures, and it has clearly spent time on the seams between subsystems.
 
-The parts I would most want to borrow are the launch separation, the local-odometry-plus-map-correction layering, and the lightweight operator telemetry. It also reinforces the point that mapping, navigation, and mission sequencing should stay separate as long as possible.
+The strongest parts to borrow are the launch separation, the local-odometry-plus-map-correction layering, and the lightweight operator telemetry. It also reinforces the point that mapping, navigation, and mission sequencing stay separate as long as possible.
 
 ### UR-Lunabotics
 
@@ -101,7 +101,7 @@ The fourth conclusion is that low-level safety and operator visibility deserve m
 
 There are five things I think we should actively build from this survey.
 
-The first is a real mission executive. We already have action definitions and the beginnings of the right subsystem boundaries. The next step is to add the piece that owns the cycle. It should be able to call relocalisation, send travel goals, trigger excavation, trigger deposition, and react to failure in one place.
+The first is a real mission executive. We already have action definitions and the beginnings of the right subsystem boundaries. The next step is to add the piece that owns the cycle. It needs to call relocalisation, send travel goals, trigger excavation, trigger deposition, and react to failure in one place.
 
 The second is an explicit relocalisation action or service. This keeps turning up for a reason. A rover that can deliberately request a fresh global fix has a cleaner recovery story than one that waits passively for the map to settle.
 

@@ -1,6 +1,6 @@
 # VIO and Nav Pipeline Stabilisation (March 14, 2026)
 
-> **Historical snapshot.** This page documents stabilisation work from March 2026. Visual odometry has since been removed from the active stack. Refer to [[Localisation]] for the current architecture.
+> **Historical snapshot.** Stabilisation work from March 2026. Visual odometry has since been removed from the active stack. Refer to [[Localisation]] for the current architecture.
 
 ## Scope
 

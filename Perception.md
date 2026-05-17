@@ -23,10 +23,11 @@ The perception stack therefore has to work off:
 
 The perception baseline for June is intentionally plain:
 
-- **front depth point cloud** for live obstacle observations
+- **front depth point cloud** for close-range obstacle and terrain observations
+- **OS1-128 LiDAR point cloud** for 360 degree positive-obstacle evidence and safety coverage
 - **front RGB image** for AprilTag detection and operator video
 - **robot-mounted compressed video** for teleop
-- **optional RTAB-Map** as a map-building and analysis tool, not a competition-critical dependency
+- **crater grid** feeding Nav2 costmaps
 
 That is enough to build a credible June stack if the execution is clean. The hardware may be stereo underneath. The software contract does not need to be.
 
@@ -34,12 +35,13 @@ That is enough to build a credible June stack if the execution is clean. The har
 
 The code on `main` uses:
 
-- raw `/camera_front/points` as the primary costmap obstacle source (not the older `/hazards/front` semantic path)
+- raw `/camera_front/points`, `/camera_rear/points`, and `/ouster/points` as costmap observation sources
+- `/crater_grid` as the crater layer input for Nav2 costmaps
 - the sim robot still carries left and right mono cameras from the older stereo-first setup
 - the older `hazard_detection` path still exists but is not wired into the active costmap profile
 - stereo visual odometry has been removed; RTAB-Map SLAM handles global correction
 
-The remaining gap is a live crater or traversability feed wired into Nav2.
+The remaining gap is no longer "wire something into Nav2". The gap is proving that crater detection is good enough on the real rover, with the real camera height, lighting, and terrain.
 
 ## The jobs perception actually has
 
@@ -59,13 +61,13 @@ A live front point cloud can already do useful work here, and that is why raw `/
 
 Craters are the hard half.
 
-This is the gap the team should stop dancing around. Standard obstacle marking is not naturally good at negative obstacles. A rover that avoids boulders but drives into craters is still not travel-autonomy ready.
+Standard obstacle marking is not naturally good at negative obstacles. A rover that avoids boulders but drives into craters is still not travel-autonomy ready.
 
-That means perception needs a proper crater or traversability path. The exact implementation is still open, but the requirement is not.
+The active repo now has a crater detection path that publishes `/crater_grid` into the Nav2 costmaps. The next question is quality: whether it detects real craters early enough, rejects noise, and stays stable under motion.
 
 ### 4. AprilTag detection
 
-AprilTag is not just a localisation feature. It is a perception task with its own success conditions:
+AprilTag is a localisation feature with its own perception success conditions:
 
 - the tag must be physically detectable from the rover geometry you actually build
 - the camera used for detection must have enough resolution and enough contrast
@@ -83,6 +85,16 @@ RTAB-Map still has value, especially when real hardware arrives. It can help wit
 
 What it should not be allowed to do is hold the whole June plan hostage.
 
+### 6. Wall-region filtering
+
+Perception must not pass wall returns into autonomy consumers. LiDAR and depth-camera data should be filtered so wall-region points are removed before localisation, LIO, mapping, or autonomous obstacle handling sees them.
+
+Use precise language here:
+
+- a crop box filters 3D point-cloud data in a spatial volume;
+- a mask may be an image mask, costmap filter, or keepout zone;
+- a keepout mask is a planning constraint, not a localisation landmark.
+
 ## OAK-D Pro implications
 
 The OAK-D Pro is attractive here for practical reasons:
@@ -93,7 +105,7 @@ The OAK-D Pro is attractive here for practical reasons:
 - onboard encoding helps the teleop bandwidth story
 - onboard compute can help later if you want a lightweight onboard detector
 
-That does not mean every problem should be pushed onto the camera. It just means the hardware is well suited to a depth-plus-tag baseline.
+That hardware is well suited to a depth-plus-tag baseline, with clear limits.
 
 ## AprilTag design guidance
 
@@ -115,16 +127,18 @@ A sloppy tag setup will look fine in diagrams and dreadful in reality.
 
 The active perception path for June should be easy to explain:
 
-- front point cloud into Nav2 for live obstacle handling
+- front and rear point clouds into Nav2 for close-range obstacle handling
+- OS1-128 point cloud into Nav2 for 360 degree positive-obstacle evidence
+- crater grid into Nav2 for negative-obstacle handling
 - AprilTag into RTAB-Map SLAM for start-zone anchoring
 - operator video encoded onboard and streamed within the comms budget
-- RTAB-Map optional and non-blocking
+- wall-region returns filtered before autonomy consumers
 
-In sim, the honest way to represent that is one generic front RGB-D sensor path with roughly the right field of view and rates. We do not need a vendor-themed depth camera costume just to test software behaviour.
+In sim, the honest way to represent that is one generic front RGB-D sensor path with roughly the right field of view and rates. The simulator should match the project-facing topics and timing assumptions.
 
 If a perception component cannot justify its place in that story, it should probably move to the experimental branch rather than the baseline.
 
-## Further reading
+## Related pages
 
 - [Localisation](Localisation)
 - [Planning](Planning)

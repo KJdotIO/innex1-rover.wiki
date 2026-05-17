@@ -1,6 +1,6 @@
 # System at a glance
 
-This page is the short tour. If you only have ten minutes, read this page and you will understand the architecture, data flow, and current autonomy direction.
+In ten minutes, you should be able to understand the architecture, data flow, and current autonomy direction.
 
 ## What we are building
 
@@ -10,19 +10,28 @@ We are building a Lunabotics rover software stack that can run reliable hands-fr
 
 ```mermaid
 flowchart LR
-    S[Sensors] --> L[Localisation]
-    S --> P[Perception]
-    L --> N[Nav2 planning]
-    P --> N
-    N -->|/cmd_vel| CM[Collision monitor]
-    CM -->|/cmd_vel_safe| VG[Velocity gate]
-    VG -->|/cmd_vel_gated| DB[Drivetrain bridge]
-    DB --> R[Robot motion]
-    MM[Mission manager] --> N
-    MM --> M[Mechanisms]
+    sensors["IMU, wheel odom, cameras, OS1-128"]
+    localisation["Local EKF, AprilTag, RTAB-Map"]
+    perception["Crater grid and obstacle evidence"]
+    nav2["Nav2 planning and control"]
+    safety["Collision monitor and velocity gate"]
+    bridge["Drivetrain bridge"]
+    embedded["Target Teensy IO boundary"]
+    motors["Motor drivers and mechanisms"]
+    mission["Mission manager"]
+
+    sensors --> localisation
+    sensors --> perception
+    localisation --> nav2
+    perception --> nav2
+    mission --> nav2
+    mission --> motors
+    nav2 -->|/cmd_vel| safety
+    safety -->|/cmd_vel_gated| bridge
+    bridge --> embedded --> motors
 ```
 
-In plain terms, sensors tell us what the robot sees and how it moved, localisation stabilises pose, perception flags hazards, Nav2 plans around those hazards, and the cmd_vel chain (collision monitor → velocity gate → drivetrain bridge) delivers safe movement to the motors. The mission manager orchestrates the shuttle cycle.
+In plain terms, sensors tell us what the robot sees and how it moved, localisation stabilises pose, perception flags hazards, Nav2 plans around those hazards, and the cmd_vel chain delivers safe movement to the motors. The mission manager orchestrates the shuttle cycle.
 
 ## Frames and ownership
 
@@ -54,14 +63,18 @@ Recoveries are expected, but must be bounded and time-boxed.
 ## Design constraints that matter
 
 - Arena walls cannot be used for mapping/autonomy/collision avoidance.
+- Obstacle locations cannot be uploaded into autonomy after the arena has been seen.
 - Wheel slip on regolith is normal, so wheel odometry is low-trust for global truth.
 - AprilTag at the start zone is the global anchor.
 - Depth hazard coverage is critical for local safety.
+- The competition link is 2.4 GHz Wi-Fi with a `4,000 Kbps` average data limit.
 
-## Read next
+## Related pages
 
 - [SoftwareArchitecture](SoftwareArchitecture) for full inter-node flow.
 - [AutonomousNavigationStrategy](AutonomousNavigationStrategy) for mission rationale.
 - [Contracts](Contracts) for exact interfaces and frames.
 - [Operations](Operations) for practical run and debug steps.
+- [Competition-Comms-and-Operations](Competition-Comms-and-Operations) for comms, MCC, and autonomy conduct.
+- [Competition-Inspection-and-Rulebook-Checklist](Competition-Inspection-and-Rulebook-Checklist) for inspection evidence.
 - [Design-decisions](Design-decisions) for the reasons behind the main architecture choices and source links.

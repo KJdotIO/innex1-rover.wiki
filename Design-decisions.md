@@ -1,13 +1,13 @@
 # Design decisions
 
-This page records the decisions that shape the architecture. The goal is to preserve intent, not just outcomes.
+Architecture decisions preserve intent, not just outcomes.
 
-Use this page when a design choice is challenged or revisited. If the context has changed, add a new decision entry rather than rewriting history.
+When a design choice is challenged or revisited, add a new decision entry if the context has changed rather than rewriting history.
 
-## DD-001: Use terrain features, not walls, for autonomy
+## DD-001: Use terrain features for autonomy
 
 **Decision**
-We do not use arena walls for mapping, autonomous navigation, or collision avoidance.
+Arena walls are excluded from mapping, autonomous navigation, and collision avoidance.
 
 **Why**
 Competition constraints explicitly prohibit wall-based autonomy methods.
@@ -73,7 +73,7 @@ State documentation must describe BT behaviour and legacy FSM material as transi
 - Nav2 BT navigator configuration guide: https://docs.nav2.org/configuration/packages/configuring-bt-navigator.html
 - BehaviorTree.CPP project docs: https://www.behaviortree.dev/
 
-## DD-005: Prioritise explainability over cleverness
+## DD-005: Prioritise explainability
 
 **Decision**
 Operational decisions, stop conditions, and recovery outcomes must be visible and explainable from logs and telemetry.
@@ -82,11 +82,87 @@ Operational decisions, stop conditions, and recovery outcomes must be visible an
 Competition reliability depends as much on debugging speed and operator trust as on algorithm quality.
 
 **Consequence**
-When in doubt, choose the simpler policy that can be explained and verified quickly.
+When in doubt, choose the policy that can be explained and verified quickly.
 
 **References**
 - ROS 2 logging concepts: https://docs.ros.org/en/humble/Concepts/Intermediate/About-Logging.html
 - ROS 2 bagging and replay basics: https://docs.ros.org/en/humble/Tutorials/Advanced/Recording-A-Bag-From-Your-Own-Node-Py.html
+
+## DD-006: Use 2.4 GHz Wi-Fi as the competition link
+
+**Decision**
+The competition communications baseline is 2.4 GHz Wi-Fi. The USB controller plugs into the ground-control laptop, and the laptop sends ROS teleop commands over Wi-Fi to the Jetson.
+
+**Why**
+The rulebook defines the competition Wi-Fi workflow around an assigned SSID, WPA2/WPA3, a visible network, 20 MHz channel width on 2.4 GHz, no power amplifiers, and a `4,000 Kbps` average data limit. 2.4 GHz also gives better range than 5 GHz at lower data rates, which suits the control and telemetry link better than chasing peak throughput.
+
+**Consequence**
+Competition profiles should be designed for 2.4 GHz. Video must be compressed and debug traffic must stay off the link by default. Keep 5 GHz for lab use or emergency fallback only.
+
+**References**
+- [Competition-Comms-and-Operations](Competition-Comms-and-Operations)
+- Intel Wi-Fi range summary: https://www.intel.com/content/www/us/en/products/docs/wireless/2-4-vs-5ghz.html
+
+## DD-007: Filter wall returns before autonomy consumers
+
+**Decision**
+Wall returns must be removed before localisation, LIO, mapping, or autonomy costmaps consume sensor data.
+
+**Why**
+The rulebook bans using arena walls for autonomous mapping, navigation, collision avoidance, or sensing. The clean implementation is to reject wall-region data before it becomes a feature, obstacle, landmark, or map update.
+
+**Consequence**
+Crop boxes and masks must be described precisely. A crop box filters 3D point-cloud data in a spatial volume. A keepout or costmap mask may guide planning around legal or unsafe regions. It must stay out of the localisation feature path.
+
+**References**
+- PCL CropBox reference: https://pointclouds.org/documentation/classpcl_1_1_crop_box.html
+- Nav2 keepout filters: https://docs.nav2.org/tutorials/docs/navigation2_with_keepout_filter.html
+
+## DD-008: Use the OS1-128 for 360 degree LiDAR evidence
+
+**Decision**
+The Ouster OS1-128 is the planned 360 degree LiDAR. It is used for positive-obstacle evidence, general arena geometry, 360 safety, and future LiDAR-inertial odometry.
+
+**Why**
+The OS1-128 gives dense 360 degree point-cloud coverage and an onboard IMU stream. It is a good match for boulders, berm structure, longer-range obstacle shape, and LIO experiments.
+
+**Consequence**
+Close-range cameras still stay in the architecture. The OS1 vertical field of view is limited, so a level top mount will have a near-ground blind zone whose size depends on the final mount height. Crater detection and close-range terrain checks remain camera-led unless testing proves otherwise.
+
+**References**
+- Ouster OS1 Rev7 datasheet: https://data.ouster.io/downloads/datasheets/datasheet-rev7-v3p1-os1.pdf
+- FAST-LIO paper: https://arxiv.org/abs/2010.08196
+- FAST-LIO2 paper: https://arxiv.org/abs/2107.06829
+
+## DD-009: Use a Teensy microcontroller for low-level IO
+
+**Decision**
+Use a Teensy microcontroller for timing-sensitive low-level IO. The exact Teensy version is still to be confirmed.
+
+**Why**
+The Jetson should run ROS, autonomy, perception, navigation, and mission logic. The Teensy should handle encoder counting, watchdog stop behaviour, simple actuator or motor-driver signalling, and low-level telemetry.
+
+**Consequence**
+The ROS-facing contracts should treat the Teensy as the embedded IO boundary. The wiki should document the data flow clearly enough that electrical and software can test it together.
+
+**References**
+- PJRC Encoder library: https://www.pjrc.com/teensy/td_libs_Encoder.html
+
+## DD-010: Keep hazard memory short-lived
+
+**Decision**
+Planning should use live observations plus short-lived obstacle memory, not an unbounded map of everything the rover has ever seen.
+
+**Why**
+The rover needs enough memory to avoid stale sensor flicker and remember recently seen hazards, but stale obstacles should clear or decay when the evidence is old. This matches the repo’s Nav2 costmap direction and avoids filling the system with outdated terrain.
+
+**Consequence**
+Costmap settings, crater layers, and any future 3D obstacle layer should define how observations are marked, cleared, and expired.
+
+**References**
+- Nav2 Obstacle Layer: https://docs.nav2.org/configuration/packages/costmap-plugins/obstacle.html
+- Nav2 Voxel Layer: https://docs.nav2.org/configuration/packages/costmap-plugins/voxel.html
+- Nav2 STVL tutorial: https://docs.nav2.org/tutorials/docs/navigation2_with_stvl.html
 
 ## How to add a new decision
 

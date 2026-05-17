@@ -31,8 +31,28 @@ The Jacobian matrix provides a local linearity of a function at a point through 
 ## Flowchart for Sensor Fusion 
 The following is a flowchart representation of sensor inputs (wheel odometry and IMU) and the state prediction/correction cycle for the local EKF.
 
+```mermaid
+flowchart TD
+    wheel["Wheel odometry"]
+    imu["IMU angular velocity and acceleration"]
+    predict["Predict local rover motion"]
+    correct["Correct with measurements"]
+    state["Filtered local state"]
+    odom["Publish /odometry/local"]
+    tf["Publish odom -> base_footprint"]
+    nav["Nav2, RTAB-Map, mission checks"]
 
+    wheel --> predict
+    imu --> predict
+    predict --> correct
+    correct --> state
+    state --> odom
+    state --> tf
+    odom --> nav
+    tf --> nav
+```
 
+The local EKF does not publish the global map correction. `map -> odom` belongs to RTAB-Map, which uses AprilTag landmark information and RGB-D data for global correction.
 
 ## Further Reading: 
 - A good visual demonstration of how sensor fusion in Kalman Filter can improve state estimation of a robot: https://youtu.be/0yICGqriN3g?si=JFE4LtZgJob5aNJ3

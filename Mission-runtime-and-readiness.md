@@ -2,9 +2,9 @@
 
 Date: 23 March 2026
 
-This page describes how the rover should behave once the contracts are in place.
+Mission runtime is the rover's decision layer once the contracts are in place.
 
-It is not the same thing as [Contracts](Contracts). The contracts page answers "what must exist". This page answers "how the rover should decide whether it can start, what it is doing now, and how it hands back when something goes wrong".
+[Contracts](Contracts) answers "what must exist". Mission runtime answers "how the rover decides whether it can start, what it is doing now, and how it hands back when something goes wrong".
 
 The repo now has most of this story implemented. Nav2 is live. Localisation is live (local EKF + RTAB-Map). The mission manager implements a shuttle-cycle FSM with bounded retries, cycle limits, and safety gating. The deposition bridge serves real hardware dump sequences. The `navigate_to_pose_gate` gates travel goals behind localisation readiness.
 
@@ -68,7 +68,7 @@ Nav2 should keep owning:
 
 That is already what it is good at.
 
-The mission runtime should not try to hide all of that inside a custom giant BT. It should sit above Nav2 and decide when a bounded attempt starts, when it is cancelled, and when the operator gets control back.
+The mission runtime must not hide all of that inside a custom giant BT. It sits above Nav2 and decides when a bounded attempt starts, when it is cancelled, and when the operator gets control back.
 
 ## What the mission runtime should own
 
@@ -121,7 +121,7 @@ Runtime should continue to monitor:
 - estop and mechanism faults
 - recovery exhaustion
 
-If a runtime condition fails, the supervisor should not just print a warning and hope. It should transition to safe stop or handback and emit a stable reason code.
+If a runtime condition fails, the supervisor must do more than print a warning. It transitions to safe stop or handback and emits a stable reason code.
 
 ## Recommended mission-state surface
 
@@ -142,7 +142,7 @@ Something close to this is the right shape:
 | `last_reason_code` | stable machine-readable reason token |
 | `last_reason_detail` | short human-readable explanation |
 
-This should stay small. Sensor age and low-level diagnostic details belong in diagnostics, not in the mission-state summary topic.
+Keep this small. Sensor age and low-level diagnostic details belong in diagnostics, not in the mission-state summary topic.
 
 ## Reason-code families
 
@@ -240,9 +240,9 @@ If this is implemented in the least painful order, it should go like this.
 
 That sequence is deliberately unglamorous. It is also the sequence most likely to leave you with a system people can actually operate.
 
-## What this page is not
+## Current limits
 
-This page is not a claim that the mission runtime is complete. The core FSM, safety gating, bounded retries, and hardware bridges are implemented. What remains is publishing mission-state topics, adding evidence capture, and wiring crater-aware navigation.
+The mission runtime is not complete. The core FSM, safety gating, bounded retries, and hardware bridges are implemented. What remains is publishing mission-state topics, adding evidence capture, and wiring crater-aware navigation.
 
 The design principles here should continue to guide extensions so that:
 

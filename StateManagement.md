@@ -23,7 +23,7 @@ That means the rover needs a clean internal notion of:
 
 The June baseline should not begin with a giant full-cycle mission manager.
 
-It should begin with a small supervisor that can support the actual scoring plan:
+Start with a small supervisor that can support the actual scoring plan:
 
 - start-zone localisation
 - travel automation
@@ -175,7 +175,7 @@ Remaining gaps:
 - Excavation action server is still stub-level.
 - The mission BT shell exists but is not the active orchestration path (the FSM in `mission_manager` is).
 
-## Further reading
+## Related pages
 
 - [AutonomousNavigationStrategy](AutonomousNavigationStrategy)
 - [Planning](Planning)

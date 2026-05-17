@@ -13,22 +13,37 @@ Control spans two packages:
 
 The velocity command passes through three safety layers before reaching the motors:
 
-```
-Nav2  ──/cmd_vel──▸  collision_monitor  ──/cmd_vel_safe──▸  velocity_gate  ──/cmd_vel_gated──▸  drivetrain_bridge  ──UART──▸  Sabertooth 2x32
+```mermaid
+flowchart LR
+    nav2["Nav2"]
+    collision["collision_monitor"]
+    gate["velocity_gate"]
+    bridge["drivetrain_bridge"]
+    teensy["Target Teensy microcontroller"]
+    drivers["Motor drivers"]
+
+    nav2 -- "/cmd_vel" --> collision
+    collision -- "/cmd_vel_safe" --> gate
+    gate -- "/cmd_vel_gated" --> bridge
+    bridge --> teensy --> drivers
 ```
 
 1. **Collision monitor** (`lunabot_navigation` config) — Nav2's built-in last-resort layer. If obstacle points from the front or rear depth cameras or lidar appear inside the stop or slowdown polygons, the commanded velocity is reduced or zeroed. Publishes `/cmd_vel_safe`.
 2. **Velocity gate** (`lunabot_drivetrain/velocity_gate`) — Subscribes to `/cmd_vel_safe` and `/drivetrain/status`. Passes commands through only when the drivetrain is in `STATE_READY` or `STATE_DRIVING`, E-stop is clear, and motion is not inhibited. Otherwise publishes zero. Output topic: `/cmd_vel_gated`.
-3. **Drivetrain bridge** (`lunabot_drivetrain/drivetrain_bridge`) — Subscribes to `/cmd_vel_gated`. Converts Twist to differential left/right throttle, sends Packetized Serial frames to two Sabertooth 2x32 controllers (addresses 128 and 129 on `/dev/ttyTHS1` at 9600 baud). Publishes `/drivetrain/status`, `/drivetrain/telemetry`, `/odom_wheels`, and `/joint_states_wheels`.
+3. **Drivetrain bridge** (`lunabot_drivetrain/drivetrain_bridge`) — Subscribes to `/cmd_vel_gated`. Converts Twist to a drivetrain command for the embedded IO layer. Publishes `/drivetrain/status`, `/drivetrain/telemetry`, `/odom_wheels`, and `/joint_states_wheels`.
 
 ## Drivetrain bridge detail
 
-Hardware: 4× GR-WM4-V4 brushed DC motors driven by 2× Sabertooth 2x32 motor controllers. Feedback from hall-sensor quadrature encoders on Jetson GPIO pins.
+Hardware target: 4x GR-WM4-V4 brushed DC motors driven through motor controllers, with feedback from hall-sensor quadrature encoders.
+
+The target embedded boundary is a Teensy microcontroller. The Jetson runs ROS, Nav2, perception, mission logic, and the drivetrain bridge. The Teensy handles timing-sensitive IO: encoder counting, watchdog stop behaviour, low-level motor-driver signalling, and basic telemetry back to the Jetson.
+
+The current repo still contains the direct Jetson-to-Sabertooth bridge and direct Jetson GPIO deposition bridge used for bench bring-up. Treat the Teensy boundary as the direction of travel for real hardware docs and contracts, and label diagrams accordingly until the embedded path is implemented.
 
 Key behaviours:
 
 - **Encoder stall detection** — If commanded throttle exceeds `stall_throttle_threshold` (default 0.15) but measured wheel velocity stays below `stall_min_velocity_rps` (default 0.05 rps) for `stall_timeout_s` (default 2 s), the bridge transitions to `STATE_FAULT` with `FAULT_ENCODER_STALL`.
-- **E-stop recovery** — When E-stop is asserted, the bridge transitions to `STATE_ESTOP` and sends stop commands. When E-stop clears, a 2-second Sabertooth re-initialisation hold occurs before returning to `STATE_READY`.
+- **E-stop recovery** — When E-stop is asserted, the bridge transitions to `STATE_ESTOP` and sends stop commands. When E-stop clears, the system must re-initialise before returning to `STATE_READY`.
 - **Command timeout** — If no `cmd_vel_gated` arrives within `command_timeout_s` (default 0.5 s), motors are stopped.
 
 Custom messages (defined in `lunabot_interfaces`):
@@ -39,7 +54,7 @@ Custom messages (defined in `lunabot_interfaces`):
 
 ## Deposition bridge
 
-`lunabot_control/deposition_bridge` drives the hopper dump sequence using Cytron MDD10A motor drivers controlling linear actuators via Jetson GPIO PWM+DIR pins.
+`lunabot_control/deposition_bridge` drives the hopper dump sequence using Cytron MDD10A-class motor drivers controlling linear actuators. The final hardware path should go through the embedded IO boundary where practical.
 
 The dump sequence (executed as a `/mission/deposit` action):
 
@@ -56,4 +71,3 @@ Safety: goals are rejected if E-stop or motion_inhibit is active. Each phase che
 - `cmd_vel` has already been sanity-checked by Nav2 planning (no impossible speeds).
 - The TF tree and localisation are consistent. Control does not estimate pose.
 - Safety topics (`/safety/estop`, `/safety/motion_inhibit`) are published by the safety layer.
-

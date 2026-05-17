@@ -2,17 +2,17 @@
 
 Date: 23 March 2026
 
-This page is the current source of truth for the rover's outer software contract.
+The rover's outer software contract is the set of interfaces other packages can safely build against.
 
-It is meant to be boring. That is the point. If somebody needs to know what the stack currently expects, what names are live, what is required before an attempt can start, and what is still only planned, they should be able to get that answer here without reading half the repo.
+The contract should be boring: live names, required readiness signals, startup expectations, and planned-but-not-live surfaces. Nobody should need to read half the repo to know what a package can depend on.
 
-This page does not try to explain the whole architecture. It only freezes the contract. The behaviour that sits on top of that contract now lives in [Mission-runtime-and-readiness](Mission-runtime-and-readiness).
+The wider architecture lives elsewhere. Runtime behaviour built on this contract lives in [Mission-runtime-and-readiness](Mission-runtime-and-readiness).
 
 If a public interface changes on purpose, this page and the contract checks should be updated in the same change. If code and this page disagree, the code has won by accident and the docs need fixing immediately.
 
-## What this page covers
+## Contract scope
 
-This page is about the current stack on `main`, not the hardware wish list for later.
+The contract covers the current stack on `main`, not the hardware wish list for later.
 
 It covers:
 
@@ -39,7 +39,7 @@ So this page uses a simple rule:
 
 ## Canonical interface rules
 
-These rules should stay stable even if the drivers underneath change.
+These rules need to stay stable even if the drivers underneath change.
 
 - `cmd_vel` is still the top-level drive command.
 - Nav2 travel still enters through `/navigate_to_pose`.
@@ -173,7 +173,7 @@ Those belong in the runtime design page until they are real.
 
 ## Current mismatches to fix
 
-This is the short list that matters most right now.
+The short list that matters most right now:
 
 - The JSON contract file is still too small compared with the actual stack.
 - `doctor.py` still trails the live graph.
@@ -184,6 +184,6 @@ Those are the remaining gaps between the contract and the live stack.
 
 ## Practical rule
 
-If someone asks, "what can I safely build against today?", this page should answer that quickly.
+If someone asks, "what can I safely build against today?", the answer should be visible here.
 
 If they need to know how attempts, readiness, failure codes, and handback should behave, they should read [Mission-runtime-and-readiness](Mission-runtime-and-readiness).
