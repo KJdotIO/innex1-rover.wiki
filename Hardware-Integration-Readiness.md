@@ -84,6 +84,42 @@ Existing issues updated with hardware-readiness notes:
 4. Define bench launch profiles for safety-only, drivetrain, deposition, excavation, power/comms, and full competition hardware.
 5. Write exact first-week hardware test commands and expected observations into the relevant issues.
 
+## Teensy motor IO update
+
+The software branch `feature/teensy-motor-io` now treats the Teensy 4.1 as the
+competition motor IO boundary, while keeping the direct Jetson-to-Sabertooth
+path available for bench fallback.
+
+The selected hardware path is:
+
+```text
+/cmd_vel_safe
+  -> velocity_gate
+  -> /cmd_vel_gated
+  -> teensy_drivetrain_bridge
+  -> USB serial
+  -> Teensy 4.1
+  -> Sabertooth Packet Serial / encoders
+```
+
+Bring-up command:
+
+```bash
+ros2 launch lunabot_drivetrain drivetrain_bench.launch.py \
+  bridge_backend:=teensy \
+  serial_port:=/dev/teensy_motor_io \
+  max_throttle:=0.2
+```
+
+Use modern Sabertooth Packet Serial with CRC for field firmware. Configure both
+Sabertooths in DEScribe before powered motion: serial timeout, conservative
+ramping, and per-channel soft current limit of `<=10 A`. Do not rely on runtime
+current-target commands as the first safety line.
+
+Open inspection item: the repo electrical notes currently keep compute live
+through E-stop, but UK Lunabotics 2026 v1.0 wording says E-stop isolates
+batteries from active subsystems. Resolve this before inspection.
+
 ## First week back with the rover
 
 Recommended order:
