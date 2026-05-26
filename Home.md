@@ -11,6 +11,7 @@ For practical run and debug work, use [Operations](Operations), [Competition-Com
 For deeper investigations, post-mortems, and literature-backed technical notes, use [Research](Research).
 
 Latest active work:
+- [Jetson-Sabertooth-One-Motor-Bench-Test-2026-05-26](Jetson-Sabertooth-One-Motor-Bench-Test-2026-05-26) — validated one-motor Xbox teleop bench test using Jetson J12 UART direct to Sabertooth packet serial
 - [Competition-Comms-and-Operations](Competition-Comms-and-Operations) — competition Wi-Fi, hands-free boundaries, bandwidth discipline, and manual takeover rules
 - [Competition-Inspection-and-Rulebook-Checklist](Competition-Inspection-and-Rulebook-Checklist) — inspection evidence, E-stop, power logging, batteries, comms, banned sensors, and autonomy legality
 - [Hardware-Integration-Readiness](Hardware-Integration-Readiness) — software/issue-board plan for the purchased electrical hardware, first-week bringup, and bench-safe profiles
