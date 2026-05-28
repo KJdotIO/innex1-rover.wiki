@@ -86,9 +86,9 @@ Existing issues updated with hardware-readiness notes:
 
 ## Teensy motor IO update
 
-The software branch `feature/teensy-motor-io` now treats the Teensy 4.1 as the
-competition motor IO boundary, while keeping the direct Jetson-to-Sabertooth
-path available for bench fallback.
+`main` now treats the Teensy 4.1 as the validated drivetrain IO boundary. The
+direct Jetson-to-Sabertooth path is historical bench context, not the normal
+drivetrain path.
 
 The selected hardware path is:
 
@@ -96,18 +96,18 @@ The selected hardware path is:
 /cmd_vel_safe
   -> velocity_gate
   -> /cmd_vel_gated
-  -> teensy_drivetrain_bridge
+  -> drivetrain_bridge
   -> USB serial
   -> Teensy 4.1
-  -> Sabertooth Packet Serial / encoders
+  -> Sabertooth #1/#2 Packet Serial / encoders
 ```
 
 Bring-up command:
 
 ```bash
 ros2 launch lunabot_drivetrain drivetrain_bench.launch.py \
-  bridge_backend:=teensy \
-  serial_port:=/dev/teensy_motor_io \
+  serial_protocol:=teensy_line \
+  serial_port:=/dev/ttyACM0 \
   max_throttle:=0.2
 ```
 

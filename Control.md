@@ -19,7 +19,7 @@ flowchart LR
     collision["collision_monitor"]
     gate["velocity_gate"]
     bridge["drivetrain_bridge"]
-    teensy["Target Teensy microcontroller"]
+    teensy["Teensy 4.1"]
     drivers["Motor drivers"]
 
     nav2 -- "/cmd_vel" --> collision
@@ -34,11 +34,19 @@ flowchart LR
 
 ## Drivetrain bridge detail
 
-Hardware target: 4x GR-WM4-V4 brushed DC motors driven through motor controllers, with feedback from hall-sensor quadrature encoders.
+Hardware target: four GR-WM4 drivetrain motors driven through two Sabertooth
+2x32 motor controllers, with feedback from hall-sensor quadrature encoders.
 
-The target embedded boundary is a Teensy microcontroller. The Jetson runs ROS, Nav2, perception, mission logic, and the drivetrain bridge. The Teensy handles timing-sensitive IO: encoder counting, watchdog stop behaviour, low-level motor-driver signalling, and basic telemetry back to the Jetson.
+The validated embedded drivetrain boundary is a Teensy 4.1. The Jetson runs
+ROS, Nav2, perception, mission logic, and the drivetrain bridge. The Teensy
+handles timing-sensitive IO: encoder counting, watchdog stop behaviour,
+low-level Sabertooth signalling, and basic telemetry back to the Jetson over
+USB serial.
 
-The current repo still contains the direct Jetson-to-Sabertooth bridge and direct Jetson GPIO deposition bridge used for bench bring-up. Treat the Teensy boundary as the direction of travel for real hardware docs and contracts, and label diagrams accordingly until the embedded path is implemented.
+The direct Jetson-to-Sabertooth path is now historical bench context. The
+current drivetrain bring-up path is Jetson USB serial -> Teensy -> Sabertooth
+#1/#2 -> FL/RL/FR/RR motors. The direct Jetson GPIO deposition bridge still
+exists for mechanism bring-up until the mechanism IO boundary is finalised.
 
 Key behaviours:
 

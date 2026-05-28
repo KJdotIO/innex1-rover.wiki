@@ -134,7 +134,7 @@ The repo on `main` has converged significantly with the baseline above. The impo
 - The global EKF has been removed. RTAB-Map SLAM now owns `map→odom`, while the local EKF provides `odom→base_footprint` via `/odometry/local`.
 - `mission_manager` implements a shuttle-cycle FSM with bounded retries (`max_nav_retries`, `max_excavation_retries`, `max_deposition_retries`), cycle limits (`max_shuttle_cycles`), and safety gating (E-stop + `motion_inhibit`).
 - `navigate_to_pose_gate` gates travel goals behind localisation readiness before forwarding to Nav2.
-- `drivetrain_bridge` (in `lunabot_drivetrain`) converts `cmd_vel` to Sabertooth 2x32 packetized serial, with encoder stall detection and E-stop recovery.
+- `drivetrain_bridge` (in `lunabot_drivetrain`) converts gated `cmd_vel` into the Teensy USB serial line protocol. The Teensy owns Sabertooth signalling, encoder counting, watchdog stop behaviour, and telemetry back to the Jetson.
 - `velocity_gate` zeros `cmd_vel` when the drivetrain is faulted or motion is inhibited.
 - `collision_monitor` sits between Nav2's `/cmd_vel` output and the drivetrain chain as the last safety layer.
 - `deposition_bridge` (in `lunabot_control`) drives Cytron MDD10A linear actuators via Jetson GPIO for the dump sequence.
@@ -142,7 +142,7 @@ The repo on `main` has converged significantly with the baseline above. The impo
 
 Remaining gaps:
 
-- The target hardware boundary is a Teensy microcontroller, but `main` still contains the direct Jetson-to-Sabertooth and Jetson-to-Cytron bridge paths used for bench bring-up.
+- The drivetrain hardware boundary is now the Teensy 4.1 path. `main` still keeps the direct Jetson-to-Sabertooth path as historical/fallback bench context, and the Jetson-to-Cytron path remains for deposition bring-up until that mechanism IO boundary is finalised.
 - The OS1-128 and LiDAR-inertial path are planned hardware/software integration work, not the current active localisation path.
 - Wall-region filtering needs to become an explicit tested pipeline before LiDAR, depth clouds, LIO, or costmaps are used for competition autonomy.
 - The sim description still carries extra camera paths from older experiments and needs to be kept labelled as simulation support, not a claim about final hardware.
